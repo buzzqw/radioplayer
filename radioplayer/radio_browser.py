@@ -1,12 +1,14 @@
 """API client per RadioBrowser.info."""
 
 import logging
+import threading
 from typing import List, Optional
 
 import requests
 import urllib3
 from urllib3.exceptions import InsecureRequestWarning
 
+from . import __version__
 from .m3u import M3UParser
 from .models import RadioStation
 
@@ -18,15 +20,23 @@ class RadioBrowserAPI:
 
     _BASE_URLS = [
         "https://all.api.radio-browser.info/json",
+        "https://de1.api.radio-browser.info/json",
+        "https://at1.api.radio-browser.info/json",
+        "https://fi1.api.radio-browser.info/json",
+        "https://nl1.api.radio-browser.info/json",
     ]
-    HEADERS = {"User-Agent": "RadioPlayerM3U/3.0 azanzani@gmail.com"}
+    HEADERS = {"User-Agent": f"RadioPlayerM3U/{__version__} azanzani@gmail.com"}
     _working_base: Optional[str] = None
 
-    def __init__(self):
+    def __init__(self, strict_tls: bool = False):
         self.last_error: Optional[str] = None
         self._cache: dict = {}
         self._cache_order: list = []
         self._insecure_base: Optional[str] = None
+        # Con strict_tls il fallback senza verifica viene disabilitato.
+        self.strict_tls = strict_tls
+        self.tls_insecure = False
+        self._cache_lock = threading.Lock()
 
     def _get(self, path: str, params: dict) -> Optional[object]:
         """Tenta la richiesta sugli endpoint, cachando quello funzionante.
@@ -57,15 +67,19 @@ class RadioBrowserAPI:
                     self.last_error = None
                     return resp.json()
                 except requests.exceptions.SSLError as e:
-                    if verify:
+                    if verify and not self.strict_tls:
                         urllib3.disable_warnings(InsecureRequestWarning)
                         logger.warning(
                             "RadioBrowser: certificato TLS non valido su %s, "
-                            "riprovo senza verifica", base,
+                            "riprovo senza verifica (usare --strict-tls per "
+                            "impedirlo)", base,
                         )
+                        self.tls_insecure = True
                         verify = False
                         continue
-                    self.last_error = f"Errore di rete: {e}"
+                    self.last_error = f"Errore TLS: {e}"
+                    if self.strict_tls:
+                        self.last_error += " (disattiva --strict-tls per il fallback)"
                     logger.warning(f"RadioBrowser: {base} \u2014 {e}")
                 except requests.Timeout:
                     self.last_error = "Timeout nella connessione a RadioBrowser"
@@ -86,8 +100,9 @@ class RadioBrowserAPI:
             return []
 
         cache_key = (query.strip().lower(), limit, offset)
-        if cache_key in self._cache:
-            return list(self._cache[cache_key])
+        with self._cache_lock:
+            if cache_key in self._cache:
+                return list(self._cache[cache_key])
 
         params = {
             "name": query,
@@ -128,9 +143,10 @@ class RadioBrowserAPI:
             results.append(station)
 
         logger.info(f"RadioBrowser: {len(results)} stazioni per '{query}'")
-        self._cache[cache_key] = list(results)
-        self._cache_order.append(cache_key)
-        while len(self._cache_order) > 32:
-            old_key = self._cache_order.pop(0)
-            self._cache.pop(old_key, None)
+        with self._cache_lock:
+            self._cache[cache_key] = list(results)
+            self._cache_order.append(cache_key)
+            while len(self._cache_order) > 32:
+                old_key = self._cache_order.pop(0)
+                self._cache.pop(old_key, None)
         return results

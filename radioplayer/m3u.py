@@ -39,6 +39,24 @@ class M3UParser:
         except Exception:
             return False
 
+    @classmethod
+    def is_playable_target(cls, target: str) -> bool:
+        """Accetta URL HTTP(S) e file locali/percorsi relativi.
+
+        Le playlist M3U reali spesso referenziano file locali o percorsi
+        relativi: MPV li riproduce direttamente, quindi vengono preservati.
+        """
+        target = target.strip()
+        if not target:
+            return False
+        if cls.is_valid_url(target):
+            return True
+        if target.startswith(("./", "../", "/", "~")):
+            return True
+        if re.match(r"^[A-Za-z]:[\\/]", target):
+            return True
+        return Path(target).is_file()
+
     def parse_file(self, file_path: Path) -> List[RadioStation]:
         """Analizza un file M3U e restituisce le stazioni"""
         logger.info(f"Parsing file M3U: {file_path}")
@@ -46,11 +64,11 @@ class M3UParser:
         try:
             try:
                 # utf-8-sig rimuove l'eventuale BOM iniziale.
-                with open(file_path, 'r', encoding='utf-8-sig') as f:
+                with open(file_path, encoding='utf-8-sig') as f:
                     content = f.read()
             except UnicodeDecodeError:
                 logger.warning("UTF-8 fallito, uso latin-1")
-                with open(file_path, 'r', encoding='latin-1') as f:
+                with open(file_path, encoding='latin-1') as f:
                     content = f.read()
 
             return self.parse_string(content)
@@ -84,7 +102,7 @@ class M3UParser:
                 current_attrs['group-title'] = group
 
             elif line and not line.startswith('#'):
-                if self.is_valid_url(line):
+                if self.is_playable_target(line):
                     name = current_attrs.get('title', f'Station {len(stations)+1}')
                     station = RadioStation(
                         name=name,

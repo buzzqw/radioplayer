@@ -6,13 +6,11 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-if sys.version_info < (3, 8):
-    sys.exit("Python 3.8+ richiesto")
-
 from radioplayer import __version__
 from radioplayer.config import load_config
-from radioplayer.logging_setup import setup_logging, enable_file_logging
+from radioplayer.logging_setup import enable_file_logging, setup_logging
 from radioplayer.m3u import M3UParser, discover_m3u_files
+from radioplayer.mpv_controller import MPVNotFoundError
 
 logger = setup_logging()
 
@@ -71,6 +69,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--debug", action="store_true", help="abilita il log su file"
+    )
+    parser.add_argument(
+        "--strict-tls", action="store_true",
+        help="non consentire il fallback senza verifica del certificato TLS "
+             "per RadioBrowser",
     )
     return parser
 
@@ -182,6 +185,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             audio_device=args.ao,
             color=not no_color,
             use_tray=not args.no_tray,
+            strict_tls=args.strict_tls,
         )
         if volume is not None:
             player.state.volume = volume
@@ -194,6 +198,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         missing = str(e).replace("No module named ", "").strip("'")
         print(f"\u274c Dipendenza mancante: {missing}")
         print("   Installa con: pip install -r requirements.txt")
+        return 1
+    except MPVNotFoundError as e:
+        print(f"\u274c {e}")
         return 1
     except Exception as e:
         logger.error(f"Errore fatale: {e}", exc_info=True)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from radioplayer.config import load_config, save_config, DEFAULT_CONFIG, CONFIG_FILE
+from radioplayer.config import DEFAULT_CONFIG, load_config, save_config
 
 
 @pytest.fixture

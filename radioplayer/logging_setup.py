@@ -5,6 +5,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
+from .config import CONFIG_DIR
+
 
 def setup_logging(log_file: Optional[Path] = None,
                   level: int = logging.INFO) -> logging.Logger:
@@ -15,9 +17,8 @@ def setup_logging(log_file: Optional[Path] = None,
     """
 
     if log_file is None:
-        config_dir = Path.home() / ".config" / "radioplayer"
-        config_dir.mkdir(parents=True, exist_ok=True)
-        log_file = config_dir / "radioplayer.log"
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        log_file = CONFIG_DIR / "radioplayer.log"
 
     logger = logging.getLogger("RadioPlayer")
     logger.setLevel(level)

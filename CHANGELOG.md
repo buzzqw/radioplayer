@@ -4,6 +4,39 @@
 
 ### Correzioni
 
+- UI: `pending_updates` ora è protetto da un lock e azzerato con snapshot
+  atomico prima del rendering: i flag impostati dai thread di input, metadata
+  e tray durante un refresh non vengono più persi.
+- Compatibilità Python 3.8–3.11: rimossa una sequenza di escape dentro un'espressione
+  f-string che impediva l'avvio del modulo `ui.py` su versioni < 3.12.
+- MPV: il socket IPC include il PID, quindi due istanze dello stesso utente
+  non si sovrascrivono più il socket; `start()` verifica che l'IPC risponda
+  prima di dichiarare successo.
+- MPV: `RadioPlayer.__init__` solleva `MPVNotFoundError` invece di chiamare
+  `sys.exit()`, così la libreria resta utilizzabile e la CLI gestisce l'errore.
+- Configurazione: percorsi nativi per piattaforma (`XDG_CONFIG_HOME`,
+  Application Support su macOS, `APPDATA` su Windows) e validazione dei valori
+  letti da disco.
+- Metadata ICY: il parsing di `StreamTitle` gestisce gli apostrofi nei titoli.
+- M3U: accettati percorsi locali e relativi oltre agli URL assoluti.
+
+### Nuove funzionalità
+
+- Riconnessione automatica allo stream con backoff esponenziale (max 5
+  tentativi, azzerati dopo 30 s di riproduzione stabile), configurabile con
+  `auto_reconnect`.
+- Salto per iniziale universale con `j` + lettera: funziona anche per le
+  lettere assegnate ai comandi (`p`, `n`, `x`, ...).
+- `--strict-tls`: vieta il fallback TLS non verificato di RadioBrowser e
+  segnala l'errore in modo esplicito.
+- RadioBrowser: failover tra cinque endpoint pubblici e cache thread-safe.
+
+### Progetto
+
+- Aggiunti `LICENSE` (GPL-3.0) e workflow CI (pytest + ruff + pyright su
+  Python 3.9–3.13); ruff e pyright ora passano senza errori.
+- Test passati da 78 a 91.
+
 - System tray: se `pystray` o il backend grafico mancano, all'avvio viene
   mostrato un avviso esplicito (con il comando di installazione) invece di
   disabilitare l'icona in silenzio.

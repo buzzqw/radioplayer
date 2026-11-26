@@ -149,8 +149,8 @@ class MPVIPCClient:
     def _send_windows(self, request: dict, timeout: float):
         """Invia comando su Windows named pipe."""
         try:
-            import pywintypes  # noqa: F401
-            import win32file
+            import pywintypes  # type: ignore[import-not-found]  # noqa: F401
+            import win32file  # type: ignore[import-not-found]
 
             handle = win32file.CreateFile(
                 self.socket_path,
@@ -162,12 +162,14 @@ class MPVIPCClient:
 
             try:
                 message = (json.dumps(request) + "\n").encode('utf-8')
-                win32file.WriteFile(handle, message)
+                win32file.WriteFile(handle, message)  # type: ignore
 
-                _result, data = win32file.ReadFile(handle, 4096)
+                _result, data = win32file.ReadFile(handle, 4096)  # type: ignore
             finally:
-                win32file.CloseHandle(handle)
+                win32file.CloseHandle(handle)  # type: ignore
 
+            if isinstance(data, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+                data = data.encode("utf-8", errors="ignore")
             if data:
                 for line in data.decode("utf-8", errors="ignore").split("\n"):
                     if not line.strip():

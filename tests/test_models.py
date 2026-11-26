@@ -5,9 +5,9 @@ import time
 import pytest
 
 from radioplayer.models import (
+    PlayerState,
     RadioStation,
     StreamInfo,
-    PlayerState,
     UpdateFlags,
 )
 
@@ -52,7 +52,9 @@ class TestStreamInfo:
 
     def test_immutable(self):
         si = StreamInfo(artist="Old")
-        with pytest.raises(Exception):
+        from dataclasses import FrozenInstanceError
+
+        with pytest.raises(FrozenInstanceError):
             si.artist = "New"
 
     def test_replace(self):

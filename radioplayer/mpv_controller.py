@@ -8,19 +8,29 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
 
 from .mpv import MPVIPCClient
 
 logger = logging.getLogger("RadioPlayer")
 
 
-def get_socket_path() -> str:
-    """Restituisce il path del socket IPC per MPV."""
-    if platform.system() == "Windows":
-        return r"\\.\pipe\radio_player_mpv"
+class MPVNotFoundError(RuntimeError):
+    """Sollevata quando il binario MPV non e' disponibile."""
 
-    socket_dir = Path(tempfile.gettempdir()) / f"radioplayer_{os.getuid()}"
+
+def get_socket_path() -> str:
+    """Restituisce il path del socket IPC per MPV.
+
+    Il PID rende il socket univoco per istanza: due player paralleli dello
+    stesso utente non devono condividere (e sovrascrivere) lo stesso socket.
+    """
+    if platform.system() == "Windows":
+        return rf"\\.\pipe\radio_player_mpv_{os.getpid()}"
+
+    socket_dir = (
+        Path(tempfile.gettempdir()) / f"radioplayer_{os.getuid()}_{os.getpid()}"
+    )
     socket_dir.mkdir(exist_ok=True, mode=0o700)
     return str(socket_dir / "mpv.sock")
 
@@ -90,16 +100,37 @@ class MPVController:
                     break
                 time.sleep(0.05)
 
-            if self.process is not None and self.process.poll() is None:
-                logger.info("MPV avviato con successo")
-                return True
+            if self.process.poll() is not None:
+                logger.error("MPV terminato immediatamente")
+                return False
 
-            logger.error("MPV terminato immediatamente")
-            return False
+            # Il socket puo' esistere prima che MPV accetti connessioni:
+            # verificare che l'IPC risponda, altrimenti volume e metadata
+            # fallirebbero silenziosamente per tutta la sessione.
+            if platform.system() != "Windows" and not self._wait_for_ipc():
+                logger.error("MPV avviato ma IPC non raggiungibile")
+                self.stop()
+                return False
+
+            logger.info("MPV avviato con successo")
+            return True
 
         except Exception as e:
             logger.error(f"Errore avvio MPV: {e}", exc_info=True)
             return False
+
+    def _wait_for_ipc(self, timeout: float = 1.0) -> bool:
+        """Attende che il socket IPC risponda a un comando semplice."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.ipc_client.send_command_ok(
+                "get_property", "volume", timeout=0.3
+            ):
+                return True
+            if self.process is not None and self.process.poll() is not None:
+                return False
+            time.sleep(0.05)
+        return False
 
     def stop(self):
         """Ferma MPV"""

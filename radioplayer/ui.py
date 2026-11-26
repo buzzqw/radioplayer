@@ -3,29 +3,35 @@
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional, List, Tuple
-
-try:
-    from rich.console import Console  # noqa: F401
-    from rich.live import Live  # noqa: F401
-    from rich.markup import escape
-    from rich.panel import Panel
-    from rich.table import Table
-    from rich.layout import Layout
-    from rich.text import Text
-    RICH_AVAILABLE = True
-except ImportError:
-    Console = None
-    Live = None
-    Panel = None
-    Table = None
-    Layout = None
-    Text = None
-    escape = str
-    RICH_AVAILABLE = False
+from typing import Any, List, Optional, Tuple
 
 from . import __version__
 from .models import UpdateFlags
+
+# I simboli Rich sono opzionali: dichiararli come Any evita che il type
+# checker li consideri "possibilmente None" in tutti i metodi di rendering.
+Console: Any = None
+Live: Any = None
+escape: Any = str
+Panel: Any = None
+Table: Any = None
+Layout: Any = None
+Text: Any = None
+
+try:
+    from rich.console import Console as _Console
+    from rich.layout import Layout as _Layout
+    from rich.live import Live as _Live
+    from rich.markup import escape as _escape
+    from rich.panel import Panel as _Panel
+    from rich.table import Table as _Table
+    from rich.text import Text as _Text
+
+    Console, Live, escape = _Console, _Live, _escape
+    Panel, Table, Layout, Text = _Panel, _Table, _Layout, _Text
+    RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
 
 
 class RichUIMixin:
@@ -35,7 +41,9 @@ class RichUIMixin:
     use_rich: bool
     state: Any
     stations: List
-    pending_updates: Any
+    pending_updates: UpdateFlags
+    _get_visible_entries: Any
+    _filtered_positions: dict
     search_mode: bool
     search_query: str
     search_results: List
@@ -57,6 +65,7 @@ class RichUIMixin:
     history: Any
     number_input_mode: bool
     number_buffer: str
+    jump_input_mode: bool
     session_start_time: float
     console: Any
     live: Any
@@ -94,7 +103,7 @@ class RichUIMixin:
             return "compact"
         return "mini"
 
-    def _build_rich_layout(self) -> Optional[Any]:
+    def _build_rich_layout(self) -> Any:
         """Costruisce il layout Rich in base all'altezza del terminale."""
         if not RICH_AVAILABLE:
             return None
@@ -260,7 +269,10 @@ class RichUIMixin:
                         tech.append(f"[green]\U0001f4e6 Cache {pct}%[/green]")
                 else:
                     tech.append(f"[green]\U0001f4e6 {si.buffer_status}[/green]")
-            line3 = f"[dim]{'  \u2022  '.join(tech)}[/dim]" if tech else ""
+            # L'escape non può stare dentro l'espressione di una f-string
+            # su Python < 3.12: usare una variabile intermedia.
+            separator = "  \u2022  "
+            line3 = f"[dim]{separator.join(tech)}[/dim]" if tech else ""
 
         parts = [line1]
         if line2:
@@ -732,6 +744,7 @@ class RichUIMixin:
             ("l", "Logging ON/OFF", "b", "Sfoglia RadioBrowser"),
             ("s", "Salva cronologia", "h", "Cronologia brani"),
             ("PgUp/PgDn", "Salta 5 stazioni", "Home/End", "Prima/ultima"),
+            ("j + a-z", "Salta per iniziale", "", ""),
             ("?", "Questo aiuto", "q", "Esci"),
         ]
         max_rows = max(5, height - 8)
@@ -771,7 +784,7 @@ class RichUIMixin:
         size = self._terminal_size()
         if self._last_console_size != size:
             self._last_console_size = size
-            self.pending_updates |= UpdateFlags.FULL
+            flags = (flags or UpdateFlags.NONE) | UpdateFlags.FULL
 
         if self.search_mode:
             self._ric_header = self._ric_status = self._ric_stations = None

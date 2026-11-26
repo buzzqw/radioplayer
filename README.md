@@ -260,6 +260,7 @@ python3 radioplayer.py --list stations.m3u
 # Opzioni utili
 python3 radioplayer.py --no-tray --no-color --volume 70 stations.m3u
 python3 radioplayer.py --ao null stations.m3u   # test senza audio
+python3 radioplayer.py --strict-tls stations.m3u  # vieta il fallback TLS non verificato
 ```
 
 All'avvio riprende l'ultima stazione selezionata (se ancora presente nella playlist). Premi `p` o `Spazio` per iniziare ad ascoltare.
@@ -302,7 +303,8 @@ http://icestreaming.rai.it/1.mp3
 | `+` `=` · `-` `_` | Volume +5% / −5% |
 | `m` | Muto / Riattiva audio |
 | `1`–`9` poi `Invio` | Salta alla stazione numero N |
-| `a`–`z` | Salta alla prossima stazione visibile con quella iniziale |
+| `j` + `a`–`z` | Salta alla prossima stazione visibile con quella iniziale (funziona per ogni lettera) |
+| `a`–`z` | Salto rapido per le iniziali non usate dai comandi |
 | `g` | Apre il selettore gruppi (con conteggi) |
 | `G` | Cicla rapidamente il filtro gruppo |
 | `f` | Mostra / nasconde solo i preferiti |
@@ -364,7 +366,7 @@ Integra l'API pubblica di [RadioBrowser.info](https://www.radio-browser.info), u
 
 ## ⚙️ Configurazione persistente
 
-Le preferenze vengono salvate in `~/.config/radioplayer/config.json` (Linux/macOS) o nella cartella di configurazione dell'utente (Windows) e ripristinate al riavvio:
+Le preferenze vengono salvate in `$XDG_CONFIG_HOME/radioplayer/config.json` (Linux, default `~/.config/radioplayer`), `~/Library/Application Support/radioplayer/config.json` (macOS) o `%APPDATA%/radioplayer/config.json` (Windows) e ripristinate al riavvio:
 
 | Chiave | Descrizione |
 |--------|-------------|
@@ -375,8 +377,9 @@ Le preferenze vengono salvate in `~/.config/radioplayer/config.json` (Linux/macO
 | `group_filter` | Ultimo filtro gruppo attivo |
 | `eq_preset_idx` | Ultimo preset equalizzatore |
 | `last_m3u` | Ultimo file M3U usato |
+| `auto_reconnect` | Riconnessione automatica allo stream con backoff (fino a 5 tentativi) |
 
-Il log rotante viene scritto in `~/.config/radioplayer/radioplayer.log` quando attivato con `l`.
+I file `radioplayer.log` e `history.json` risiedono nella stessa directory di configurazione. I valori letti da disco vengono validati: un file danneggiato non impedisce l'avvio.
 
 ---
 
@@ -474,7 +477,7 @@ sudo dnf install libnotify       # Fedora
 
 ### Ricerca RadioBrowser non risponde
 
-La ricerca usa l'API pubblica su HTTPS (con fallback HTTP). Se la rete blocca il traffico esterno, la ricerca non sarà disponibile ma il player funzionerà normalmente.
+La ricerca usa l'API pubblica su HTTPS con failover tra diversi endpoint. Se la verifica del certificato fallisce (CA locale mancante) riprova senza verifica; per impedire questo comportamento usa `--strict-tls`. Se la rete blocca il traffico esterno, la ricerca non sarà disponibile ma il player funzionerà normalmente.
 
 ### Frecce di navigazione non funzionano
 
@@ -486,7 +489,9 @@ Usa un terminale che supporta le sequenze ANSI (qualsiasi terminale moderno). Ev
 
 ```bash
 pip install -e ".[dev]"     # o: pip install -r requirements.txt + pytest
-pytest                      # 32 test (parser M3U, modelli, config, logging, cronologia)
+pytest                      # 91 test (parser M3U, modelli, config, player, UI, IPC, API)
+ruff check radioplayer tests
+pyright
 ```
 
 ---

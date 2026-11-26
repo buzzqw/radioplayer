@@ -14,6 +14,18 @@ import requests
 logger = logging.getLogger("RadioPlayer")
 
 
+def parse_stream_title(metadata_str: str) -> Optional[str]:
+    """Estrae StreamTitle da un blocco ICY, tollerando gli apostrofi.
+
+    Il formato corretto termina con "';", ma molte stazioni chiudono con
+    solo "'": in quel caso si usa un pattern più restrittivo.
+    """
+    match = re.search(r"StreamTitle='(.*?)'\s*;", metadata_str, re.DOTALL)
+    if match is None:
+        match = re.search(r"StreamTitle='([^']*)'", metadata_str)
+    return match.group(1).strip() if match else None
+
+
 class MetadataHistory:
     """Gestisce la cronologia dei brani riprodotti"""
 
@@ -35,6 +47,7 @@ class MetadataHistory:
     def export(self, path: Path):
         """Esporta la cronologia in JSON"""
         try:
+            path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(list(self.history), f, indent=2, ensure_ascii=False)
             logger.info(f"Cronologia esportata in {path}")
@@ -145,13 +158,11 @@ class MetadataMonitor:
                         if meta_length > 0:
                             metadata = resp.raw.read(meta_length)
                             metadata_str = metadata.decode('utf-8', errors='ignore')
-                            title_match = re.search(r"StreamTitle='([^']*)'", metadata_str)
-                            if title_match:
-                                stream_title = title_match.group(1).strip()
-                                if stream_title:
-                                    self.received_title = True
-                                    self.update_callback('stream_title', stream_title)
-                                    logger.info(f"Metadata ICY: {stream_title}")
+                            stream_title = parse_stream_title(metadata_str)
+                            if stream_title:
+                                self.received_title = True
+                                self.update_callback('stream_title', stream_title)
+                                logger.info(f"Metadata ICY: {stream_title}")
                     except Exception:
                         break
 

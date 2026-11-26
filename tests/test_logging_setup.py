@@ -2,7 +2,7 @@
 
 import logging
 
-from radioplayer.logging_setup import setup_logging, enable_file_logging, disable_file_logging
+from radioplayer.logging_setup import disable_file_logging, enable_file_logging, setup_logging
 
 
 class TestLoggingSetup:

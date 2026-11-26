@@ -1,6 +1,5 @@
 """RadioPlayer core class."""
 
-import logging
 import os
 import platform
 import re
@@ -11,22 +10,22 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, List, Tuple
+from typing import List, Optional, Tuple
 
-from .config import load_config, save_config
+from .config import CONFIG_DIR, load_config, save_config
 from .logging_setup import (
-    setup_logging,
-    enable_file_logging,
     disable_file_logging,
+    enable_file_logging,
     set_console_logging,
+    setup_logging,
 )
 from .m3u import M3UParser, discover_m3u_files
 from .metadata import MetadataHistory, MetadataMonitor
-from .models import RadioStation, StreamInfo, PlayerState, UpdateFlags
-from .mpv_controller import MPVController
+from .models import PlayerState, RadioStation, StreamInfo, UpdateFlags
+from .mpv_controller import MPVController, MPVNotFoundError
 from .radio_browser import RadioBrowserAPI
 from .tray import SystemTrayIcon, tray_unavailable_message
-from .ui import RichUIMixin, RICH_AVAILABLE, Live
+from .ui import RICH_AVAILABLE, Live, RichUIMixin
 
 logger = setup_logging()
 
@@ -48,16 +47,20 @@ class RadioPlayer(RichUIMixin):
     def __init__(self, use_rich: bool = RICH_AVAILABLE,
                  audio_device: Optional[str] = None,
                  color: bool = True,
-                 use_tray: bool = True):
+                 use_tray: bool = True,
+                 strict_tls: bool = False):
         self.use_rich = use_rich and RICH_AVAILABLE
         self.use_tray = use_tray
+        # RLock: i metodi che scrivono lo stato possono essere chiamati sia
+        # dai thread di input/metadata sia dal loop di rendering.
+        self._updates_lock = threading.RLock()
 
         self.stations: List[RadioStation] = []
         self.state = PlayerState()
         self.mpv_controller = MPVController(audio_device=audio_device)
         self.metadata_monitor = MetadataMonitor(self._on_metadata_update)
         self.history = MetadataHistory()
-        self.history_file = Path.home() / ".config" / "radioplayer" / "history.json"
+        self.history_file = CONFIG_DIR / "history.json"
         self.history.load(self.history_file)
 
         self.running = True
@@ -76,6 +79,11 @@ class RadioPlayer(RichUIMixin):
 
         self.number_input_mode = False
         self.number_buffer = ""
+        self.jump_input_mode = False
+
+        # Riconnessione automatica con backoff (configurabile).
+        self.auto_reconnect = True
+        self._reconnect_attempts = 0
 
         self.is_recording = False
         self.recording_process: Optional[subprocess.Popen] = None
@@ -89,7 +97,7 @@ class RadioPlayer(RichUIMixin):
 
         self.show_history_overlay = False
 
-        self.radio_browser = RadioBrowserAPI()
+        self.radio_browser = RadioBrowserAPI(strict_tls=strict_tls)
         self.search_mode = False
         self.search_query = ""
         self.search_results: List[RadioStation] = []
@@ -164,11 +172,11 @@ class RadioPlayer(RichUIMixin):
         logger.info(f"Inizializzato RadioPlayer (Rich UI: {self.use_rich})")
 
         if not self._check_mpv():
-            print("\u274c MPV non installato!")
-            print("   Ubuntu/Debian: sudo apt install mpv")
-            print("   Fedora: sudo dnf install mpv")
-            print("   macOS: brew install mpv")
-            sys.exit(1)
+            raise MPVNotFoundError(
+                "MPV non installato o non nel PATH. Installalo con: "
+                "Ubuntu/Debian: sudo apt install mpv | "
+                "Fedora: sudo dnf install mpv | macOS: brew install mpv"
+            )
 
     def _check_mpv(self) -> bool:
         """Verifica disponibilita' MPV"""
@@ -190,6 +198,7 @@ class RadioPlayer(RichUIMixin):
         config = load_config()
         self.state.volume = max(0, min(100, int(config.get("volume", 50))))
         self.state.show_song_popups = bool(config.get("show_song_popups", True))
+        self.auto_reconnect = bool(config.get("auto_reconnect", True))
         if config.get("logging_enabled"):
             self.logging_enabled = True
             enable_file_logging(logger)
@@ -221,6 +230,7 @@ class RadioPlayer(RichUIMixin):
                 "volume": self.state.volume,
                 "show_song_popups": self.state.show_song_popups,
                 "logging_enabled": self.logging_enabled,
+                "auto_reconnect": self.auto_reconnect,
                 "last_m3u": str(m3u_path) if m3u_path else None,
                 "last_station": selected_url or self._last_station_url,
                 "favorites": list(self.favorites),
@@ -250,6 +260,16 @@ class RadioPlayer(RichUIMixin):
         thread = threading.Thread(target=target, args=args, name=name, daemon=True)
         thread.start()
         return thread
+
+    def _mark_updates(self, flags: UpdateFlags) -> None:
+        """Segna flag di aggiornamento in modo thread-safe."""
+        with self._updates_lock:
+            self.pending_updates |= flags
+
+    def _clear_updates(self, flags: UpdateFlags) -> None:
+        """Rimuove solo i flag specificati, preservando quelli nuovi."""
+        with self._updates_lock:
+            self.pending_updates = UpdateFlags(self.pending_updates.value & ~flags.value)
 
     def _invalidate_filtered(self) -> None:
         """Invalida la cache della lista visibile."""
@@ -283,7 +303,7 @@ class RadioPlayer(RichUIMixin):
             return
         if self.state.selected_station_index not in self._filtered_positions:
             self.state.selected_station_index = entries[0][0]
-            self.pending_updates |= UpdateFlags.STATIONS
+            self._mark_updates(UpdateFlags.STATIONS)
 
     def load_m3u(self, file_path: Path) -> bool:
         """Carica file M3U"""
@@ -311,7 +331,7 @@ class RadioPlayer(RichUIMixin):
                         break
             self._ensure_selection_visible()
             logger.info(f"Caricate {len(self.stations)} stazioni da {file_path}")
-            self.pending_updates |= UpdateFlags.FULL
+            self._mark_updates(UpdateFlags.FULL)
             self._save_user_config()
             return True
 
@@ -328,7 +348,7 @@ class RadioPlayer(RichUIMixin):
         if key == 'bitrate':
             if not self.state.stream_info.bitrate:
                 self.state.stream_info = self.state.stream_info.replace(bitrate=value)
-                self.pending_updates |= UpdateFlags.SONG
+                self._mark_updates(UpdateFlags.SONG)
 
         elif key == 'stream_title':
             old_title = self.state.stream_info.title
@@ -368,7 +388,7 @@ class RadioPlayer(RichUIMixin):
                         self._show_notification(f"{artist} - {song}")
 
                     self.show_temp_message(f"\U0001f3b5 {artist} - {song}")
-                    self.pending_updates |= UpdateFlags.SONG | UpdateFlags.STATUS
+                    self._mark_updates(UpdateFlags.SONG | UpdateFlags.STATUS)
                     logger.info(f"Nuovo brano: {artist} - {song}")
                     self.tray.update()
             else:
@@ -391,7 +411,7 @@ class RadioPlayer(RichUIMixin):
                         self._show_notification(value)
 
                     self.show_temp_message(f"\U0001f3b5 {value}")
-                    self.pending_updates |= UpdateFlags.SONG | UpdateFlags.STATUS
+                    self._mark_updates(UpdateFlags.SONG | UpdateFlags.STATUS)
                     logger.info(f"Nuovo brano: {value}")
                     self.tray.update()
 
@@ -403,7 +423,7 @@ class RadioPlayer(RichUIMixin):
         try:
             if platform.system() == "Windows":
                 try:
-                    from win10toast import ToastNotifier
+                    from win10toast import ToastNotifier  # type: ignore[import-not-found]
                     toaster = ToastNotifier()
                     toaster.show_toast("\U0001f3b5 Radio Player", message,
                                      icon_path=None, duration=4, threaded=True)
@@ -492,7 +512,7 @@ class RadioPlayer(RichUIMixin):
             self._stats_monitor_loop, self._play_generation, name="StatsMonitor"
         )
 
-        self.pending_updates |= UpdateFlags.STATUS | UpdateFlags.SONG | UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATUS | UpdateFlags.SONG | UpdateFlags.STATIONS)
         logger.info("Riproduzione avviata")
         self.tray.update()
 
@@ -512,7 +532,7 @@ class RadioPlayer(RichUIMixin):
         self.state.stream_info = StreamInfo()
         self._preview_station = None
 
-        self.pending_updates |= UpdateFlags.STATUS | UpdateFlags.SONG | UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATUS | UpdateFlags.SONG | UpdateFlags.STATIONS)
         self.tray.update()
 
     def stop_playback(self):
@@ -554,7 +574,7 @@ class RadioPlayer(RichUIMixin):
                 total_pause_time=self.state.stream_info.total_pause_time + extra_pause,
                 pause_start_time=None,
             )
-            self.pending_updates |= UpdateFlags.STATUS | UpdateFlags.SONG
+            self._mark_updates(UpdateFlags.STATUS | UpdateFlags.SONG)
             logger.info("Riproduzione ripresa")
             self.tray.update()
         else:
@@ -565,7 +585,7 @@ class RadioPlayer(RichUIMixin):
             self.state.stream_info = self.state.stream_info.replace(
                 pause_start_time=time.time(),
             )
-            self.pending_updates |= UpdateFlags.STATUS | UpdateFlags.SONG
+            self._mark_updates(UpdateFlags.STATUS | UpdateFlags.SONG)
             logger.info("Riproduzione in pausa")
             self.tray.update()
 
@@ -576,7 +596,7 @@ class RadioPlayer(RichUIMixin):
         if self.state.is_playing:
             self.mpv_controller.set_volume(self.state.volume)
 
-        self.pending_updates |= UpdateFlags.TIMER
+        self._mark_updates(UpdateFlags.TIMER)
         logger.debug(f"Volume: {self.state.volume}%")
         self.tray.update()
         self._schedule_config_save()
@@ -588,7 +608,7 @@ class RadioPlayer(RichUIMixin):
         if self.state.is_playing:
             self.mpv_controller.set_mute(self.state.is_muted)
 
-        self.pending_updates |= UpdateFlags.TIMER
+        self._mark_updates(UpdateFlags.TIMER)
         logger.debug(f"Muto: {self.state.is_muted}")
         self.tray.update()
 
@@ -608,7 +628,7 @@ class RadioPlayer(RichUIMixin):
             new_idx = entries[(pos + delta) % len(entries)][0]
 
         self.state.selected_station_index = new_idx
-        self.pending_updates |= UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATIONS)
 
     def select_by_number(self, number: int):
         """Seleziona stazione per numero globale."""
@@ -624,7 +644,7 @@ class RadioPlayer(RichUIMixin):
                 self.local_search_query = ""
             self._invalidate_filtered()
             self.show_temp_message("\U0001f4cb Filtri rimossi per mostrare la stazione")
-        self.pending_updates |= UpdateFlags.STATIONS | UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.STATIONS | UpdateFlags.FULL)
         logger.debug(f"Selezionata stazione #{number}")
 
     def _get_visible_positions(self) -> dict:
@@ -634,7 +654,7 @@ class RadioPlayer(RichUIMixin):
     def toggle_notifications(self):
         """Toggle notifiche cambio brano"""
         self.state.show_song_popups = not self.state.show_song_popups
-        self.pending_updates |= UpdateFlags.TIMER
+        self._mark_updates(UpdateFlags.TIMER)
 
         status = "ON" if self.state.show_song_popups else "OFF"
         self.show_temp_message(f"\U0001f514 Notifiche: {status}")
@@ -653,7 +673,7 @@ class RadioPlayer(RichUIMixin):
 
         status = "ON" if self.logging_enabled else "OFF"
         self.show_temp_message(f"\U0001f4dd Logging: {status}")
-        self.pending_updates |= UpdateFlags.TIMER
+        self._mark_updates(UpdateFlags.TIMER)
         self._save_user_config()
 
     def toggle_recording(self):
@@ -729,7 +749,7 @@ class RadioPlayer(RichUIMixin):
 
             self._recording_via_mpv = False
             self.is_recording = True
-            self.pending_updates |= UpdateFlags.STATUS
+            self._mark_updates(UpdateFlags.STATUS)
             self.show_temp_message(f"\U0001f534 Registrazione avviata: {self.recording_file.name}")
             logger.info(f"Registrazione avviata via ffmpeg: {self.recording_file}")
 
@@ -752,7 +772,7 @@ class RadioPlayer(RichUIMixin):
 
         self._recording_via_mpv = True
         self.is_recording = True
-        self.pending_updates |= UpdateFlags.STATUS
+        self._mark_updates(UpdateFlags.STATUS)
         self.show_temp_message(
             f"\U0001f534 Registrazione avviata: {self.recording_file.name}"
         )
@@ -779,7 +799,7 @@ class RadioPlayer(RichUIMixin):
                 self.recording_process = None
 
             self.is_recording = False
-            self.pending_updates |= UpdateFlags.STATUS
+            self._mark_updates(UpdateFlags.STATUS)
 
             if self.recording_file and self.recording_file.exists():
                 size_mb = self.recording_file.stat().st_size / (1024 * 1024)
@@ -796,14 +816,15 @@ class RadioPlayer(RichUIMixin):
 
     def show_temp_message(self, message: str):
         """Mostra messaggio temporaneo nell'UI"""
-        self.temp_message = message
-        self.temp_message_time = time.time()
-        self.pending_updates |= UpdateFlags.STATUS
+        with self._updates_lock:
+            self.temp_message = message
+            self.temp_message_time = time.time()
+            self.pending_updates |= UpdateFlags.STATUS
 
     def show_history(self):
         """Mostra/nasconde overlay cronologia ultimi brani"""
         self.show_history_overlay = not self.show_history_overlay
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
         last = self.history.get_last(10)
         if not last:
             self.show_temp_message("\U0001f4dc Cronologia vuota")
@@ -837,11 +858,11 @@ class RadioPlayer(RichUIMixin):
         except ValueError:
             self.group_overlay_idx = 0
         self.show_group_overlay = True
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
 
     def close_group_picker(self):
         self.show_group_overlay = False
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
 
     def move_group_selection(self, delta: int):
         choices = self._group_choices()
@@ -856,7 +877,7 @@ class RadioPlayer(RichUIMixin):
         self._ensure_selection_visible()
         label = group or "Tutti i gruppi"
         self.show_temp_message(f"\U0001f4cb Gruppo: {label}")
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
         self._save_user_config()
 
     def confirm_group_selection(self):
@@ -887,7 +908,7 @@ class RadioPlayer(RichUIMixin):
             self.show_temp_message("\u2b50 Nessun preferito: usa * per aggiungerne")
         else:
             self.show_temp_message(f"\u2b50 Solo preferiti: {status}")
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
         self._save_user_config()
 
     def toggle_favorite(self):
@@ -905,7 +926,7 @@ class RadioPlayer(RichUIMixin):
             self.show_temp_message(f"\u2b50 Preferita: {station.name}")
         self._invalidate_filtered()
         self._ensure_selection_visible()
-        self.pending_updates |= UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATIONS)
         self._save_user_config()
 
     def enter_local_search_mode(self):
@@ -913,7 +934,7 @@ class RadioPlayer(RichUIMixin):
         self.local_search_mode = True
         self.local_search_query = ""
         self._invalidate_filtered()
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
 
     def exit_local_search_mode(self):
         """Esce dalla modalita' ricerca locale."""
@@ -921,7 +942,7 @@ class RadioPlayer(RichUIMixin):
         self.local_search_query = ""
         self._invalidate_filtered()
         self._ensure_selection_visible()
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
 
     def _update_local_search(self):
         """Aggiorna filtro e selezione in base alla ricerca locale."""
@@ -929,7 +950,7 @@ class RadioPlayer(RichUIMixin):
         entries = self._get_visible_entries()
         if entries:
             self.state.selected_station_index = entries[0][0]
-        self.pending_updates |= UpdateFlags.STATIONS | UpdateFlags.INPUT
+        self._mark_updates(UpdateFlags.STATIONS | UpdateFlags.INPUT)
 
     def cycle_eq(self):
         """Cicla tra i preset di equalizzazione."""
@@ -944,7 +965,7 @@ class RadioPlayer(RichUIMixin):
     def toggle_help(self):
         """Mostra/nasconde la schermata di aiuto."""
         self.show_help_overlay = not self.show_help_overlay
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
 
     def jump_to_letter(self, letter: str):
         """Salta alla prossima stazione visibile che inizia con la lettera."""
@@ -959,7 +980,7 @@ class RadioPlayer(RichUIMixin):
             idx, station = entries[(pos + offset) % len(entries)]
             if station.name.lower().startswith(letter):
                 self.state.selected_station_index = idx
-                self.pending_updates |= UpdateFlags.STATIONS
+                self._mark_updates(UpdateFlags.STATIONS)
                 self.show_temp_message(f"\U0001f50d {letter.upper()}: {station.name}")
                 return
         self.show_temp_message(f"\U0001f50d Nessuna stazione con {letter.upper()}")
@@ -1012,7 +1033,7 @@ class RadioPlayer(RichUIMixin):
             self.show_temp_message(
                 f"\U0001f5d1\ufe0f Rimossa: {name}  (u per annullare)"
             )
-        self.pending_updates |= UpdateFlags.STATIONS | UpdateFlags.STATUS
+        self._mark_updates(UpdateFlags.STATIONS | UpdateFlags.STATUS)
         self._save_user_config()
 
     def undo_delete(self):
@@ -1038,7 +1059,7 @@ class RadioPlayer(RichUIMixin):
         self._last_deleted = None
         if self._save_m3u_file():
             self.show_temp_message(f"\u21a9\ufe0f Ripristinata: {station.name}")
-        self.pending_updates |= UpdateFlags.FULL | UpdateFlags.STATUS
+        self._mark_updates(UpdateFlags.FULL | UpdateFlags.STATUS)
         self._save_user_config()
 
     def _save_m3u_file(self) -> bool:
@@ -1075,7 +1096,7 @@ class RadioPlayer(RichUIMixin):
         self.search_has_more = False
         self.search_loading_more = False
         self._last_searched_query = ""
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
         logger.info("Entrato in modalita' ricerca RadioBrowser")
 
     def exit_search_mode(self):
@@ -1084,7 +1105,7 @@ class RadioPlayer(RichUIMixin):
             self._search_timer.cancel()
             self._search_timer = None
         self.search_mode = False
-        self.pending_updates |= UpdateFlags.FULL
+        self._mark_updates(UpdateFlags.FULL)
         logger.info("Uscito dalla modalita' ricerca")
 
     def _trigger_search(self):
@@ -1101,14 +1122,14 @@ class RadioPlayer(RichUIMixin):
             self.search_offset = 0
             self.search_has_more = False
             self.search_loading_more = False
-            self.pending_updates |= UpdateFlags.STATIONS
+            self._mark_updates(UpdateFlags.STATIONS)
             return
 
         self.search_offset = 0
         self.search_has_more = False
         self.search_loading_more = False
         self.search_loading = True
-        self.pending_updates |= UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATIONS)
         self._search_timer = threading.Timer(0.3, self._do_search)
         self._search_timer.daemon = True
         self._search_timer.start()
@@ -1128,14 +1149,14 @@ class RadioPlayer(RichUIMixin):
                 self.search_offset = 20 if len(results) >= 20 else len(results)
                 self.search_has_more = len(results) >= 20
                 self._last_searched_query = query
-                self.pending_updates |= UpdateFlags.STATIONS
+                self._mark_updates(UpdateFlags.STATIONS)
         except Exception as e:
             logger.error(f"Errore ricerca: {e}")
             self.search_loading = False
             self.search_error = str(e)
             self.search_has_more = False
             self._last_searched_query = query
-            self.pending_updates |= UpdateFlags.STATIONS
+            self._mark_updates(UpdateFlags.STATIONS)
 
     def load_more_search(self):
         """Carica la pagina successiva dei risultati RadioBrowser."""
@@ -1147,7 +1168,7 @@ class RadioPlayer(RichUIMixin):
         ):
             return
         self.search_loading_more = True
-        self.pending_updates |= UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATIONS)
         self._spawn_thread(self._do_search_more, name="SearchMore")
 
     def _do_search_more(self):
@@ -1160,7 +1181,7 @@ class RadioPlayer(RichUIMixin):
             logger.error(f"Errore ricerca (altri risultati): {e}")
             self.search_loading_more = False
             self.search_error = str(e)
-            self.pending_updates |= UpdateFlags.STATIONS
+            self._mark_updates(UpdateFlags.STATIONS)
             return
 
         if query != self.search_query or not self.search_mode:
@@ -1183,7 +1204,7 @@ class RadioPlayer(RichUIMixin):
             self.search_error = self.radio_browser.last_error
         elif added == 0 and results:
             self.show_temp_message("\u2139\ufe0f Nessun nuovo risultato")
-        self.pending_updates |= UpdateFlags.STATIONS
+        self._mark_updates(UpdateFlags.STATIONS)
 
     def play_preview(self, station: RadioStation):
         """Ascolta anteprima senza aggiungere al M3U. Toggle: p ferma se gia' attiva."""
@@ -1215,7 +1236,7 @@ class RadioPlayer(RichUIMixin):
         self._spawn_thread(
             self._stats_monitor_loop, self._play_generation, name="StatsMonitor"
         )
-        self.pending_updates |= UpdateFlags.STATUS | UpdateFlags.SONG
+        self._mark_updates(UpdateFlags.STATUS | UpdateFlags.SONG)
         self.show_temp_message(f"\U0001f442 Anteprima: {station.name}")
         logger.info(f"Preview: {station.name}")
 
@@ -1254,7 +1275,7 @@ class RadioPlayer(RichUIMixin):
             self.stations.append(station)
             self._invalidate_filtered()
             self._refresh_groups()
-            self.pending_updates |= UpdateFlags.STATIONS
+            self._mark_updates(UpdateFlags.STATIONS)
             self.show_temp_message(f"\u2705 Aggiunta: {station.name}")
             logger.info(f"Aggiunta al M3U: {station.name} \u2014 {station.url}")
             return True
@@ -1263,6 +1284,52 @@ class RadioPlayer(RichUIMixin):
             self.show_temp_message(f"\u274c Errore salvataggio: {e}")
             logger.error(f"Errore aggiunta stazione: {e}")
             return False
+
+    def _reconnect_stream(self, generation: int) -> bool:
+        """Riprova a riprodurre lo stream con backoff (max 5 tentativi).
+
+        Il contatore si azzera dopo 30 secondi di riproduzione stabile, così
+        un problema temporaneo non dura in eterno ma una stazione morta non
+        genera un loop infinito.
+        """
+        if (
+            not self.auto_reconnect
+            or not self.running
+            or generation != self._play_generation
+            or self._reconnect_attempts >= 5
+        ):
+            return False
+
+        delay = min(2 ** self._reconnect_attempts, 30)
+        self._reconnect_attempts += 1
+        self.show_temp_message(
+            f"\U0001f504 Riconnessione tra {delay}s "
+            f"({self._reconnect_attempts}/5)"
+        )
+
+        deadline = time.monotonic() + delay
+        while (
+            self.running
+            and generation == self._play_generation
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.1)
+
+        if not self.running or generation != self._play_generation:
+            return False
+
+        preview = self._preview_station
+        idx = self.state.playing_station_index
+        if preview is not None:
+            self.play_preview(preview)
+        elif 0 <= idx < len(self.stations):
+            self.state.selected_station_index = idx
+            self.play_selected()
+        else:
+            return False
+
+        logger.info(f"Riconnessione avviata (tentativo {self._reconnect_attempts})")
+        return True
 
     def _stats_monitor_loop(self, generation: int):
         """Loop monitoraggio statistiche MPV e metadata."""
@@ -1304,7 +1371,7 @@ class RadioPlayer(RichUIMixin):
                 if changed:
                     self.state.stream_info = self.state.stream_info.replace(**changed)
                     if any(key != "cache_duration" for key in changed):
-                        self.pending_updates |= UpdateFlags.TECHNICAL
+                        self._mark_updates(UpdateFlags.TECHNICAL)
 
                 # Metadata da mpv (niente seconda connessione allo stream).
                 # Il monitor ICY parte solo se dopo 10s non abbiamo un titolo.
@@ -1335,6 +1402,9 @@ class RadioPlayer(RichUIMixin):
                             )
                             logger.info("Avviato fallback metadata ICY")
 
+                if time.time() - self._play_started_at > 30:
+                    self._reconnect_attempts = 0
+
                 time.sleep(2)
                 errors = 0
 
@@ -1352,6 +1422,8 @@ class RadioPlayer(RichUIMixin):
             and not self.mpv_controller.is_running()
         ):
             logger.warning("Stream terminato inaspettatamente")
+            if self._reconnect_stream(generation):
+                return  # il nuovo tentativo ha avviato un nuovo monitor
             self.stop()
             self.show_temp_message("\u274c Stream interrotto")
 
@@ -1443,10 +1515,10 @@ class RadioPlayer(RichUIMixin):
     def get_char(self) -> Optional[str]:
         """Legge carattere da stdin (non bloccante)"""
         if platform.system() == "Windows":
-            if msvcrt.kbhit():
-                char = msvcrt.getwch()
+            if msvcrt.kbhit():  # type: ignore[attr-defined]
+                char = msvcrt.getwch()  # type: ignore[attr-defined]
                 if char in ('\x00', '\xe0'):
-                    code = msvcrt.getwch()
+                    code = msvcrt.getwch()  # type: ignore[attr-defined]
                     return {
                         'H': 'UP', 'P': 'DOWN', 'M': 'RIGHT', 'K': 'LEFT',
                         'I': 'PGUP', 'Q': 'PGDN', 'G': 'HOME', 'O': 'END',
@@ -1487,21 +1559,21 @@ class RadioPlayer(RichUIMixin):
                     elif char == 'UP':
                         if self.search_results:
                             self.search_selected_idx = max(0, self.search_selected_idx - 1)
-                            self.pending_updates |= UpdateFlags.STATIONS
+                            self._mark_updates(UpdateFlags.STATIONS)
                     elif char == 'DOWN':
                         if self.search_results:
                             self.search_selected_idx = min(
                                 len(self.search_results) - 1, self.search_selected_idx + 1
                             )
-                            self.pending_updates |= UpdateFlags.STATIONS
+                            self._mark_updates(UpdateFlags.STATIONS)
                     elif char == 'PGUP' and self.search_results:
                         self.search_selected_idx = max(0, self.search_selected_idx - 10)
-                        self.pending_updates |= UpdateFlags.STATIONS
+                        self._mark_updates(UpdateFlags.STATIONS)
                     elif char == 'PGDN' and self.search_results:
                         self.search_selected_idx = min(
                             len(self.search_results) - 1, self.search_selected_idx + 10
                         )
-                        self.pending_updates |= UpdateFlags.STATIONS
+                        self._mark_updates(UpdateFlags.STATIONS)
                     elif char == '\t':
                         self.load_more_search()
                     elif char in ('\r', '\n'):
@@ -1515,11 +1587,11 @@ class RadioPlayer(RichUIMixin):
                         if self.search_query:
                             self.search_query = self.search_query[:-1]
                             self._trigger_search()
-                            self.pending_updates |= UpdateFlags.STATUS
+                            self._mark_updates(UpdateFlags.STATUS)
                     elif len(char) == 1 and char.isprintable():
                         self.search_query += char
                         self._trigger_search()
-                        self.pending_updates |= UpdateFlags.STATUS
+                        self._mark_updates(UpdateFlags.STATUS)
                     continue
 
                 # Modalita' ricerca locale M3U
@@ -1530,7 +1602,7 @@ class RadioPlayer(RichUIMixin):
                         if self.local_search_query:
                             self.local_search_query = self.local_search_query[:-1]
                             self._update_local_search()
-                            self.pending_updates |= UpdateFlags.STATIONS
+                            self._mark_updates(UpdateFlags.STATIONS)
                     elif char == 'UP':
                         self.change_selection(-1)
                     elif char == 'DOWN':
@@ -1538,23 +1610,32 @@ class RadioPlayer(RichUIMixin):
                     elif len(char) == 1 and char.isprintable():
                         self.local_search_query += char
                         self._update_local_search()
-                        self.pending_updates |= UpdateFlags.STATIONS
+                        self._mark_updates(UpdateFlags.STATIONS)
                     continue
 
                 if self.number_input_mode:
                     if char.isdigit():
                         self.number_buffer += char
-                        self.pending_updates |= UpdateFlags.INPUT
+                        self._mark_updates(UpdateFlags.INPUT)
                     elif char in ('\r', '\n'):
                         if self.number_buffer:
                             self.select_by_number(int(self.number_buffer))
                         self.number_input_mode = False
                         self.number_buffer = ""
-                        self.pending_updates |= UpdateFlags.INPUT
+                        self._mark_updates(UpdateFlags.INPUT)
                     elif char == 'ESC':
                         self.number_input_mode = False
                         self.number_buffer = ""
-                        self.pending_updates |= UpdateFlags.INPUT
+                        self._mark_updates(UpdateFlags.INPUT)
+                    continue
+
+                # Salto per lettera universale: 'j' + lettera funziona anche
+                # per le iniziali usate dai comandi (p, n, x, ...).
+                if self.jump_input_mode:
+                    if len(char) == 1 and char.isalpha():
+                        self.jump_to_letter(char)
+                    self.jump_input_mode = False
+                    self._mark_updates(UpdateFlags.INPUT)
                     continue
 
                 if self.show_group_overlay:
@@ -1571,13 +1652,13 @@ class RadioPlayer(RichUIMixin):
                 if self.show_help_overlay:
                     if char in ('ESC', '?'):
                         self.show_help_overlay = False
-                        self.pending_updates |= UpdateFlags.FULL
+                        self._mark_updates(UpdateFlags.FULL)
                     continue
 
                 if self.show_history_overlay:
                     if char in ('ESC', 'h', 'H'):
                         self.show_history_overlay = False
-                        self.pending_updates |= UpdateFlags.FULL
+                        self._mark_updates(UpdateFlags.FULL)
                     continue
 
                 if char.lower() == 'q':
@@ -1607,12 +1688,12 @@ class RadioPlayer(RichUIMixin):
                     entries = self._get_visible_entries()
                     if entries:
                         self.state.selected_station_index = entries[0][0]
-                        self.pending_updates |= UpdateFlags.STATIONS
+                        self._mark_updates(UpdateFlags.STATIONS)
                 elif char == 'END':
                     entries = self._get_visible_entries()
                     if entries:
                         self.state.selected_station_index = entries[-1][0]
-                        self.pending_updates |= UpdateFlags.STATIONS
+                        self._mark_updates(UpdateFlags.STATIONS)
                 elif char.lower() == 't':
                     self.toggle_notifications()
                 elif char.lower() == 'l':
@@ -1643,7 +1724,7 @@ class RadioPlayer(RichUIMixin):
                         self._invalidate_filtered()
                         self._ensure_selection_visible()
                         self.show_temp_message("\U0001f4cb Filtri rimossi")
-                        self.pending_updates |= UpdateFlags.FULL
+                        self._mark_updates(UpdateFlags.FULL)
                 elif char.lower() == 'd':
                     self.remove_selected_station()
                 elif char.lower() == 'u':
@@ -1657,7 +1738,10 @@ class RadioPlayer(RichUIMixin):
                 elif char.isdigit():
                     self.number_input_mode = True
                     self.number_buffer = char
-                    self.pending_updates |= UpdateFlags.INPUT
+                    self._mark_updates(UpdateFlags.INPUT)
+                elif char.lower() == 'j':
+                    self.jump_input_mode = True
+                    self._mark_updates(UpdateFlags.INPUT)
                 elif char.isalpha():
                     self.jump_to_letter(char)
 
@@ -1747,17 +1831,17 @@ class RadioPlayer(RichUIMixin):
         RICH_REFRESH_INTERVAL secondi. I messaggi temporanei sono statici:
         vanno ridisegnati solo alla scadenza.
         """
-        flags = self.pending_updates
+        with self._updates_lock:
+            flags = self.pending_updates
+            if self.temp_message and now - self.temp_message_time >= 2.0:
+                self.temp_message = ""
+                flags |= UpdateFlags.STATUS
 
         if now - last_timer_update >= RICH_REFRESH_INTERVAL:
             flags |= UpdateFlags.TIMER
             if self.state.is_playing and not self.state.is_paused:
                 flags |= UpdateFlags.SONG
             last_timer_update = now
-
-        if self.temp_message and now - self.temp_message_time >= 2.0:
-            self.temp_message = ""
-            flags |= UpdateFlags.STATUS
 
         return flags, last_timer_update
 
@@ -1782,11 +1866,14 @@ class RadioPlayer(RichUIMixin):
                     current_time, last_timer_update
                 )
 
-                if flags != UpdateFlags.NONE:
-                    live.update(self._render_rich(flags), refresh=True)
-                    self.pending_updates = UpdateFlags(
-                        self.pending_updates.value & ~flags.value
-                    )
+                # Snapshot atomico: azzeriamo prima di disegnare, così i flag
+                # impostati dai thread durante il rendering non vengono persi.
+                with self._updates_lock:
+                    snapshot = self.pending_updates | flags
+                    self.pending_updates = UpdateFlags.NONE
+
+                if snapshot != UpdateFlags.NONE:
+                    live.update(self._render_rich(snapshot), refresh=True)
 
                 time.sleep(0.1)
 

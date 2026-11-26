@@ -16,9 +16,11 @@ TRAY_IMPORT_ERROR = ""
 TRAY_BACKEND = ""
 
 try:
-    import pystray
-    from pystray import Icon as TrayIcon, MenuItem as TrayItem, Menu as TrayMenu
-    from PIL import Image as PILImage, ImageDraw as PILDraw
+    from PIL import Image as PILImage
+    from PIL import ImageDraw as PILDraw
+    from pystray import Icon as TrayIcon
+    from pystray import Menu as TrayMenu
+    from pystray import MenuItem as TrayItem
     TRAY_AVAILABLE = True
     TRAY_BACKEND = TrayIcon.__module__.rsplit(".", 1)[-1]
 except Exception as exc:  # ImportError, oppure backend grafico non disponibile
@@ -244,6 +246,8 @@ class SystemTrayIcon:
 
     def _run(self):
         """Esegue il loop dell'icona tray nel thread dedicato."""
+        if self._icon is None:
+            return
         try:
             self._icon.run()
         except Exception as exc:

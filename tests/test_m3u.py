@@ -3,8 +3,6 @@
 import tempfile
 from pathlib import Path
 
-import pytest
-
 from radioplayer.m3u import M3UParser
 from radioplayer.models import RadioStation
 

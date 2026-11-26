@@ -2,8 +2,8 @@
 
 import time
 from dataclasses import dataclass, field, replace
-from typing import Optional, Dict, List, Any
 from enum import Flag, auto
+from typing import Dict, Optional
 
 
 class UpdateFlags(Flag):
