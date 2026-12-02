@@ -1,0 +1,208 @@
+package player
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/buzzqw/radioplayer/internal/models"
+	"github.com/buzzqw/radioplayer/internal/mpv"
+)
+
+func newTestPlayer(t *testing.T) *RadioPlayer {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	p := &RadioPlayer{
+		State:         models.NewPlayerState(),
+		mpvController: mpv.NewController("", ""),
+		History:       nil,
+		Favorites:     make(map[string]bool),
+		healthStatus:  make(map[string]string),
+		Theme:         "cyber",
+		filteredDirty: true,
+		AutoReconnect: true,
+		Options:       Options{Color: true},
+	}
+	return p
+}
+
+func TestDeleteAndUndoStation(t *testing.T) {
+	dir := t.TempDir()
+	playlist := filepath.Join(dir, "test.m3u")
+	err := os.WriteFile(playlist, []byte(
+		"#EXTM3U\n"+
+			"#EXTINF:-1,Radio A\nhttp://a/1\n"+
+			"#EXTINF:-1,Radio B\nhttp://b/2\n",
+	), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := newTestPlayer(t)
+	if !p.LoadM3U(playlist) {
+		t.Fatal("failed to load m3u")
+	}
+	if len(p.Stations) != 2 {
+		t.Fatalf("expected 2 stations, got %d", len(p.Stations))
+	}
+
+	// First press arms confirmation, second deletes
+	p.RemoveSelectedStation()
+	if len(p.Stations) != 2 || !p.HasPendingDelete() {
+		t.Fatalf("expected pending delete on first press")
+	}
+	p.RemoveSelectedStation()
+	if len(p.Stations) != 1 || p.Stations[0].Name != "Radio B" {
+		t.Fatalf("expected Radio A deleted, got %+v", p.Stations)
+	}
+
+	p.UndoDelete()
+	if len(p.Stations) != 2 || p.Stations[0].Name != "Radio A" {
+		t.Fatalf("expected Radio A restored, got %+v", p.Stations)
+	}
+}
+
+func TestFiltersAndSelection(t *testing.T) {
+	p := newTestPlayer(t)
+	p.Stations = []models.RadioStation{
+		{Name: "Alpha", URL: "http://a", Metadata: map[string]string{"group-title": "Pop"}},
+		{Name: "Beta", URL: "http://b", Metadata: map[string]string{"group-title": "Rock"}},
+		{Name: "Gamma", URL: "http://c", Metadata: map[string]string{"group-title": "Pop"}},
+	}
+	p.refreshGroupsLocked()
+	p.Favorites["http://b"] = true
+
+	p.ToggleFavoritesOnly()
+	snap := p.Snapshot()
+	if len(snap.VisibleEntries) != 1 || snap.VisibleEntries[0].Station.Name != "Beta" {
+		t.Fatalf("expected only favorite Beta visible, got %+v", snap.VisibleEntries)
+	}
+
+	p.ClearFiltersIfActive()
+	p.SelectByNumber(1)
+	if p.Snapshot().State.SelectedStationIndex != 0 {
+		t.Fatalf("expected index 0 selected")
+	}
+	p.JumpToLetter("g")
+	if p.Snapshot().State.SelectedStationIndex != 2 {
+		t.Fatalf("expected Gamma (index 2) selected")
+	}
+}
+
+func TestSleepTimerAndAutoReconnect(t *testing.T) {
+	p := newTestPlayer(t)
+	if !p.Snapshot().AutoReconnect {
+		t.Fatal("expected AutoReconnect default true")
+	}
+	p.ToggleAutoReconnect()
+	if p.Snapshot().AutoReconnect {
+		t.Fatal("expected AutoReconnect toggled false")
+	}
+
+	p.CycleSleepTimer()
+	snap := p.Snapshot()
+	if snap.SleepRemaining <= 0 {
+		t.Fatalf("expected positive sleep remaining, got %v", snap.SleepRemaining)
+	}
+	// Cycle through 15 -> 30 -> 60 -> 90 -> OFF
+	p.CycleSleepTimer()
+	p.CycleSleepTimer()
+	p.CycleSleepTimer()
+	p.CycleSleepTimer()
+	if p.Snapshot().SleepRemaining != 0 {
+		t.Fatalf("expected sleep timer OFF after full cycle, got %v", p.Snapshot().SleepRemaining)
+	}
+}
+
+func TestAddEditReorderThemeAndCue(t *testing.T) {
+	dir := t.TempDir()
+	playlist := filepath.Join(dir, "list.m3u")
+	if err := os.WriteFile(playlist, []byte("#EXTM3U\n#EXTINF:-1,First\nhttp://one.example.com/1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := newTestPlayer(t)
+	if !p.LoadM3U(playlist) {
+		t.Fatal("LoadM3U failed")
+	}
+
+	// Add station via editor
+	p.OpenAddStation()
+	p.AppendEditorChar("Second")
+	p.MoveEditorField(1)
+	p.AppendEditorChar("http://two.example.com/2")
+	p.MoveEditorField(1)
+	p.BackspaceEditorChar()
+	p.AppendEditorChar("Rock")
+	p.SaveStationEditor()
+	if len(p.Stations) != 2 || p.Stations[1].Name != "Second" {
+		t.Fatalf("expected added station, got %+v", p.Stations)
+	}
+
+	// Reorder up
+	p.MoveSelectedStation(-1)
+	if p.Stations[0].Name != "Second" || p.Snapshot().State.SelectedStationIndex != 0 {
+		t.Fatalf("expected Second moved to index 0, got %+v", p.Stations)
+	}
+
+	// Edit station
+	p.OpenEditStation()
+	p.AppendEditorChar(" FM")
+	p.SaveStationEditor()
+	if p.Stations[0].Name != "Second FM" {
+		t.Fatalf("expected edited name, got %q", p.Stations[0].Name)
+	}
+
+	// Cycle theme
+	p.CycleTheme()
+	if p.Snapshot().Theme != "nord" {
+		t.Fatalf("expected theme nord, got %q", p.Snapshot().Theme)
+	}
+
+	// CUE writer
+	rec := filepath.Join(dir, "rec.mp3")
+	err := writeCueSheet(rec, "Second FM", []cueTrack{
+		{Artist: "Miles", Title: "So What", Offset: 0},
+		{Artist: "Coltrane", Title: "Blue Train", Offset: 125 * time.Second},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cueRaw, err := os.ReadFile(filepath.Join(dir, "rec.cue"))
+	if err != nil || !strings.Contains(string(cueRaw), "INDEX 01 02:05:00") || !strings.Contains(string(cueRaw), "So What") {
+		t.Fatalf("unexpected cue content: %v\n%s", err, string(cueRaw))
+	}
+}
+
+func TestSmartLocalSearchNarrowAndWiden(t *testing.T) {
+	p := newTestPlayer(t)
+	p.Stations = []models.RadioStation{
+		{Name: "Virgin Rock 60", URL: "http://a", Metadata: map[string]string{"group-title": "Italia", "rb-tags": "60s,rock"}},
+		{Name: "BBC 60s Rock", URL: "http://b", Metadata: map[string]string{"group-title": "UK", "rb-tags": "60s,rock"}},
+		{Name: "Radio Jazz", URL: "http://c", Metadata: map[string]string{"group-title": "Italia", "rb-tags": "jazz"}},
+	}
+
+	p.EnterLocalSearchMode()
+	p.AppendLocalSearch("italia anni 60 rock")
+	if got := len(p.Snapshot().VisibleEntries); got != 1 || p.Snapshot().VisibleEntries[0].Station.Name != "Virgin Rock 60" {
+		t.Fatalf("expected 1 local match for 'italia anni 60 rock', got %+v", p.Snapshot().VisibleEntries)
+	}
+
+	// Delete " italia" -> "anni 60 rock" widens to 2 stations
+	p.ExitLocalSearchMode()
+	p.EnterLocalSearchMode()
+	p.AppendLocalSearch("anni 60 rock italia")
+	if got := len(p.Snapshot().VisibleEntries); got != 1 {
+		t.Fatalf("expected 1 match, got %d", got)
+	}
+	for range " italia" {
+		p.BackspaceLocalSearch()
+	}
+	if got := len(p.Snapshot().VisibleEntries); got != 2 {
+		t.Fatalf("expected 2 matches after deleting 'italia', got %d", got)
+	}
+	p.ExitLocalSearchMode()
+}

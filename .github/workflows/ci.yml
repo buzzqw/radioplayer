@@ -8,32 +8,17 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
+          go-version-file: go.mod
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+      - name: Vet and test
+        run: make test
 
-      - name: Lint (ruff)
-        if: matrix.python-version == '3.11'
-        run: ruff check radioplayer tests
-
-      - name: Type check (pyright)
-        if: matrix.python-version == '3.11'
-        run: pyright
-
-      - name: Tests
-        run: pytest -q
+      - name: Build release binaries
+        run: make all

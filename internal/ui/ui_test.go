@@ -1,0 +1,167 @@
+package ui
+
+import (
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/buzzqw/radioplayer/internal/models"
+	"github.com/buzzqw/radioplayer/internal/player"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestViewsRenderWithoutPanic(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State: models.PlayerState{
+			Volume:              65,
+			IsPlaying:           true,
+			PlayingStationIndex: 0,
+			StreamInfo: models.StreamInfo{
+				Artist:       "Miles Davis",
+				Song:         "So What",
+				AudioBitrate: "320 kbps",
+				Codec:        "MP3",
+				BufferStatus: "100%",
+			},
+		},
+		Stations: []models.RadioStation{
+			{Name: "Jazz FM", URL: "http://jazz.example.com/live", Metadata: map[string]string{"group-title": "Jazz"}},
+			{Name: "Rock Radio", URL: "http://rock.example.com/live", Metadata: map[string]string{"group-title": "Rock"}},
+		},
+		Theme:            "cyber",
+		Favorites:        map[string]bool{"http://jazz.example.com/live": true},
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: true},
+	}
+
+	m := NewModel(p)
+
+	// Wide split-pane
+	m.width, m.height = 120, 38
+	wide := m.View()
+	if !strings.Contains(wide, "Jazz FM") || !strings.Contains(wide, "Dettagli") || !strings.Contains(wide, "Miles Davis") {
+		t.Fatalf("unexpected wide view:\n%s", wide)
+	}
+
+	// Compact single-pane
+	m.width, m.height = 80, 24
+	compact := m.View()
+	if !strings.Contains(compact, "Jazz FM") {
+		t.Fatalf("unexpected compact view:\n%s", compact)
+	}
+
+	// Mini terminal
+	m.width, m.height = 60, 16
+	mini := m.View()
+	if !strings.Contains(mini, "Jazz FM") {
+		t.Fatalf("unexpected mini view:\n%s", mini)
+	}
+
+	// Overlays
+	m.width, m.height = 100, 30
+	p.ToggleHelp()
+	if !strings.Contains(m.View(), "Aiuto") {
+		t.Fatal("expected help overlay")
+	}
+	p.ToggleHelp()
+
+	p.EnterSearchMode()
+	if !strings.Contains(m.View(), "RadioBrowser.info") {
+		t.Fatal("expected search overlay")
+	}
+	p.ExitSearchMode()
+
+	p.OpenGroupPicker()
+	if !strings.Contains(m.View(), "Tutti i gruppi") {
+		t.Fatal("expected group overlay")
+	}
+	p.CloseGroupPicker()
+
+	// Standard 88x24 split-pane should show both panels and all key options
+	m.width, m.height = 88, 24
+	medium := m.View()
+	if !strings.Contains(medium, "Dettagli") || !strings.Contains(medium, "Browser") || !strings.Contains(medium, "Esci") {
+		t.Fatalf("expected split-pane and all options at 88x24:\n%s", medium)
+	}
+	if lines := len(strings.Split(medium, "\n")); lines > m.height {
+		t.Fatalf("88x24 view exceeded height %d: got %d lines", m.height, lines)
+	}
+
+	// Narrow terminal with long names should never exceed m.height lines
+	p.Stations[0].Name = strings.Repeat("VeryLongStationName_", 6)
+	m.width, m.height = 48, 16
+	narrowOut := m.View()
+	if lines := len(strings.Split(narrowOut, "\n")); lines > m.height {
+		t.Fatalf("narrow view exceeded height %d: got %d lines", m.height, lines)
+	}
+
+	// Matrix check: exact height across all common terminal sizes while playing
+	sizes := [][2]int{{80, 24}, {88, 24}, {100, 26}, {110, 30}, {140, 40}}
+	for _, sz := range sizes {
+		m.width, m.height = sz[0], sz[1]
+		out := m.View()
+		gotLines := strings.Split(out, "\n")
+		if len(gotLines) != m.height {
+			t.Fatalf("size %dx%d: expected %d lines, got %d", sz[0], sz[1], m.height, len(gotLines))
+		}
+	}
+}
+
+func TestInteractiveKeysDoNotDeadlock(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State: models.PlayerState{
+			Volume:              50,
+			PlayingStationIndex: -1,
+		},
+		Stations: []models.RadioStation{
+			{Name: "Station 1", URL: "http://one.example.com/live"},
+			{Name: "Station 2", URL: "http://two.example.com/live"},
+		},
+		Favorites:        make(map[string]bool),
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: false},
+	}
+
+	pr, pw := io.Pipe()
+	var out bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- runWithOpts(p, false, tea.WithInput(pr), tea.WithOutput(&out))
+	}()
+
+	// Send Down arrow, '*', '?', '?', 'q'
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_, _ = pw.Write([]byte("\x1b[B")) // Down arrow -> select Station 2
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.Write([]byte("*")) // Favorite Station 2
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.Write([]byte("?")) // Open help
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.Write([]byte("?")) // Close help
+		time.Sleep(30 * time.Millisecond)
+		_, _ = pw.Write([]byte("q")) // Quit
+		_ = pw.Close()
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runWithOpts returned error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("BubbleTea event loop deadlocked on key input")
+	}
+
+	snap := p.Snapshot()
+	if snap.State.SelectedStationIndex != 1 {
+		t.Fatalf("expected Station 2 (index 1) selected, got %d", snap.State.SelectedStationIndex)
+	}
+	if !snap.Favorites["http://two.example.com/live"] {
+		t.Fatalf("expected Station 2 favorited")
+	}
+}

@@ -1,0 +1,224 @@
+package ui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/buzzqw/radioplayer/internal/player"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+var currentAppliedTheme string
+
+func applyTheme(theme string) {
+	if theme == "" {
+		theme = "cyber"
+	}
+	if theme == currentAppliedTheme {
+		return
+	}
+	currentAppliedTheme = theme
+
+	switch theme {
+	case "nord":
+		colCyan = lipgloss.Color("#88C0D0")
+		colViolet = lipgloss.Color("#B48EAD")
+		colEmerald = lipgloss.Color("#A3BE8C")
+		colAmber = lipgloss.Color("#EBCB8B")
+		colRose = lipgloss.Color("#BF616A")
+		colSlate = lipgloss.Color("#616E88")
+		colBorder = lipgloss.Color("#4C566A")
+		colSelect = lipgloss.Color("#3B4252")
+		colWhite = lipgloss.Color("#ECEFF4")
+		colMuted = lipgloss.Color("#D8DEE9")
+	case "gruvbox":
+		colCyan = lipgloss.Color("#83A598")
+		colViolet = lipgloss.Color("#D3869B")
+		colEmerald = lipgloss.Color("#B8BB26")
+		colAmber = lipgloss.Color("#FABD2F")
+		colRose = lipgloss.Color("#FB4934")
+		colSlate = lipgloss.Color("#928374")
+		colBorder = lipgloss.Color("#504945")
+		colSelect = lipgloss.Color("#3C3836")
+		colWhite = lipgloss.Color("#EBDBB2")
+		colMuted = lipgloss.Color("#BDAE93")
+	case "emerald":
+		colCyan = lipgloss.Color("#2DD4BF")
+		colViolet = lipgloss.Color("#818CF8")
+		colEmerald = lipgloss.Color("#4ADE80")
+		colAmber = lipgloss.Color("#FACC15")
+		colRose = lipgloss.Color("#F43F5E")
+		colSlate = lipgloss.Color("#6B7280")
+		colBorder = lipgloss.Color("#1F2937")
+		colSelect = lipgloss.Color("#064E3B")
+		colWhite = lipgloss.Color("#F9FAFB")
+		colMuted = lipgloss.Color("#9CA3AF")
+	default: // "cyber"
+		colCyan = lipgloss.Color("#38BDF8")
+		colViolet = lipgloss.Color("#A78BFA")
+		colEmerald = lipgloss.Color("#34D399")
+		colAmber = lipgloss.Color("#FBBF24")
+		colRose = lipgloss.Color("#FB7185")
+		colSlate = lipgloss.Color("#64748B")
+		colBorder = lipgloss.Color("#334155")
+		colSelect = lipgloss.Color("#312E81")
+		colWhite = lipgloss.Color("#F8FAFC")
+		colMuted = lipgloss.Color("#94A3B8")
+	}
+
+	stBrand = lipgloss.NewStyle().Foreground(lipgloss.Color("#0F172A")).Background(colCyan).Bold(true).Padding(0, 1)
+	stVerPill = lipgloss.NewStyle().Foreground(colCyan).Bold(true)
+	stCyanBold = lipgloss.NewStyle().Foreground(colCyan).Bold(true)
+	stCyan = lipgloss.NewStyle().Foreground(colCyan)
+	stVioletBold = lipgloss.NewStyle().Foreground(colViolet).Bold(true)
+	stViolet = lipgloss.NewStyle().Foreground(colViolet)
+	stEmeraldBold = lipgloss.NewStyle().Foreground(colEmerald).Bold(true)
+	stEmerald = lipgloss.NewStyle().Foreground(colEmerald)
+	stAmberBold = lipgloss.NewStyle().Foreground(colAmber).Bold(true)
+	stAmber = lipgloss.NewStyle().Foreground(colAmber)
+	stRoseBold = lipgloss.NewStyle().Foreground(colRose).Bold(true)
+	stRose = lipgloss.NewStyle().Foreground(colRose)
+	stWhiteBold = lipgloss.NewStyle().Foreground(colWhite).Bold(true)
+	stWhite = lipgloss.NewStyle().Foreground(colWhite)
+	stMuted = lipgloss.NewStyle().Foreground(colMuted)
+	stDim = lipgloss.NewStyle().Foreground(colSlate)
+	stDimItalic = lipgloss.NewStyle().Foreground(colSlate).Italic(true)
+
+	stPillLive = lipgloss.NewStyle().Foreground(lipgloss.Color("#052E16")).Background(colEmerald).Bold(true).Padding(0, 1)
+	stPillPaused = lipgloss.NewStyle().Foreground(lipgloss.Color("#451A03")).Background(colAmber).Bold(true).Padding(0, 1)
+	stPillStop = lipgloss.NewStyle().Foreground(lipgloss.Color("#4C0519")).Background(colRose).Bold(true).Padding(0, 1)
+	stPillRec = lipgloss.NewStyle().Foreground(colWhite).Background(lipgloss.Color("#E11D48")).Bold(true).Padding(0, 1)
+	stKeyCap = lipgloss.NewStyle().Foreground(colCyan).Background(lipgloss.Color("#1E293B")).Bold(true).Padding(0, 1)
+	stSelectRow = lipgloss.NewStyle().Foreground(colWhite).Background(colSelect).Bold(true)
+	stTagBadge = lipgloss.NewStyle().Foreground(colViolet).Background(lipgloss.Color("#1E1B4B")).Padding(0, 1)
+	rebuildEQCache()
+}
+
+func (m Model) renderEditor(snap player.Snapshot) string {
+	ed := snap.Editor
+	cursor := " "
+	if (time.Now().UnixMilli()/350)%2 == 0 {
+		cursor = "_"
+	}
+
+	innerW := maxInt(20, m.width-4)
+	bodyH := maxInt(8, m.height-4)
+
+	renderField := func(idx int, label, val string) string {
+		prefix := "  "
+		lblStyle := stMuted
+		valStr := val
+		if ed.FocusField == idx {
+			prefix = "▸ "
+			lblStyle = stCyanBold
+			valStr += cursor
+		}
+		line := prefix + lblStyle.Render(padRightTo(label+":", 9)) + " " + stWhiteBold.Render(valStr)
+		return ansi.Truncate(line, innerW, "…")
+	}
+
+	titleText := "➕ Nuova Stazione M3U"
+	if ed.IsEdit {
+		titleText = "✏️  Modifica Stazione"
+	}
+
+	var lines []string
+	lines = append(lines, "")
+	lines = append(lines, renderField(0, "Nome", ed.Name))
+	lines = append(lines, "")
+	lines = append(lines, renderField(1, "URL", ed.URL))
+	lines = append(lines, "")
+	lines = append(lines, renderField(2, "Gruppo", ed.Group))
+	lines = append(lines, "")
+	if ed.Error != "" {
+		lines = append(lines, "  "+stRoseBold.Render("❌ "+ed.Error))
+	} else {
+		lines = append(lines, "  "+stDim.Render("Tab / ↑ / ↓ cambia campo  •  Invio salva  •  Esc annulla"))
+	}
+
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(stCyanBold.Render(titleText), strings.Join(lines, "\n"), colCyan, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+func (m Model) renderPlaylists(snap player.Snapshot) string {
+	bodyH := maxInt(5, m.height-4)
+	nVisible := maxInt(1, bodyH-2)
+	choices := snap.PlaylistChoices
+	start := maxInt(0, snap.PlaylistOverlayIdx-nVisible/2)
+	if start+nVisible > len(choices) {
+		start = maxInt(0, len(choices)-nVisible)
+	}
+	end := minInt(len(choices), start+nVisible)
+
+	innerW := maxInt(16, m.width-4)
+	var rows []string
+	for i := start; i < end; i++ {
+		p := choices[i]
+		marker := "  "
+		if i == snap.PlaylistOverlayIdx {
+			marker = "▸ "
+		}
+		label := fmt.Sprintf(" %s %-28s  %s", marker, truncateDisplay(filepath.Base(p), 28), filepath.Dir(p))
+		label = ansi.Truncate(label, innerW, "…")
+		if i == snap.PlaylistOverlayIdx {
+			rows = append(rows, stSelectRow.Render(label))
+		} else {
+			rows = append(rows, stCyan.Render(label))
+		}
+	}
+
+	title := stVioletBold.Render("📂 Seleziona Playlist M3U") + "  " + stDim.Render("(↑/↓, Invio, Esc)")
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(title, strings.Join(rows, "\n"), colViolet, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+func (m Model) renderAudioDevices(snap player.Snapshot) string {
+	bodyH := maxInt(5, m.height-4)
+	nVisible := maxInt(1, bodyH-2)
+	choices := snap.AudioDeviceChoices
+	start := maxInt(0, snap.AudioDevOverlayIdx-nVisible/2)
+	if start+nVisible > len(choices) {
+		start = maxInt(0, len(choices)-nVisible)
+	}
+	end := minInt(len(choices), start+nVisible)
+
+	innerW := maxInt(16, m.width-4)
+	var rows []string
+	for i := start; i < end; i++ {
+		d := choices[i]
+		marker := "  "
+		if i == snap.AudioDevOverlayIdx {
+			marker = "▸ "
+		}
+		activeMark := " "
+		if d.ID == snap.AudioOutputDev || (snap.AudioOutputDev == "" && d.ID == "auto") {
+			activeMark = "✓"
+		}
+		line := fmt.Sprintf(" %s%s %-36s  %s", marker, activeMark, truncateDisplay(d.Description, 36), d.ID)
+		line = ansi.Truncate(line, innerW, "…")
+		if i == snap.AudioDevOverlayIdx {
+			rows = append(rows, stSelectRow.Render(line))
+		} else {
+			rows = append(rows, stCyan.Render(line))
+		}
+	}
+
+	title := stEmeraldBold.Render("🔈 Dispositivo Audio MPV") + "  " + stDim.Render("(↑/↓, Invio, Esc)")
+	if len(choices) > nVisible {
+		title += "  " + stDim.Render(fmt.Sprintf("[%d–%d di %d]", start+1, end, len(choices)))
+	}
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(title, strings.Join(rows, "\n"), colEmerald, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}

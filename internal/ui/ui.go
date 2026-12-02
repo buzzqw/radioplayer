@@ -1,0 +1,1918 @@
+package ui
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/buzzqw/radioplayer/internal/models"
+	"github.com/buzzqw/radioplayer/internal/player"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
+)
+
+// RefreshMsg triggers a re-render in the BubbleTea loop.
+type RefreshMsg struct{}
+
+type tickMsg time.Time
+
+// Model implements tea.Model for RadioPlayer.
+type Model struct {
+	player *player.RadioPlayer
+	width  int
+	height int
+}
+
+// NewModel creates a BubbleTea Model wrapping p.
+func NewModel(p *player.RadioPlayer) Model {
+	return Model{
+		player: p,
+		width:  minPreferredCols,
+		height: minPreferredRows,
+	}
+}
+
+// Run starts the BubbleTea TUI blocking until exit.
+func Run(p *player.RadioPlayer, color bool) error {
+	ensureMinTerminalSize()
+	return runWithOpts(p, color, tea.WithAltScreen(), tea.WithMouseCellMotion())
+}
+
+func runWithOpts(p *player.RadioPlayer, color bool, extraOpts ...tea.ProgramOption) error {
+	if !color {
+		lipgloss.SetColorProfile(termenv.Ascii)
+	}
+	prog := tea.NewProgram(NewModel(p), extraOpts...)
+
+	// Coalesce refresh signals on a buffered channel so notifyUI() never blocks
+	// inside BubbleTea's Update() goroutine (prog.Send uses an unbuffered channel).
+	refreshCh := make(chan struct{}, 1)
+	stopPump := make(chan struct{})
+	defer close(stopPump)
+
+	go func() {
+		for {
+			select {
+			case <-stopPump:
+				return
+			case <-refreshCh:
+				prog.Send(RefreshMsg{})
+			}
+		}
+	}()
+
+	p.SetCallbacks(
+		func() {
+			select {
+			case refreshCh <- struct{}{}:
+			default:
+			}
+		},
+		func() {
+			go prog.Quit()
+		},
+	)
+	_, err := prog.Run()
+	return err
+}
+
+func tickCmd(fast bool) tea.Cmd {
+	interval := 500 * time.Millisecond
+	if fast {
+		interval = 160 * time.Millisecond
+	}
+	return tea.Tick(interval, func(t time.Time) tea.Msg {
+		return tickMsg(t)
+	})
+}
+
+func (m Model) Init() tea.Cmd {
+	return tickCmd(false)
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		nw := maxInt(40, msg.Width)
+		nh := maxInt(10, msg.Height)
+		changed := nw != m.width || nh != m.height
+		m.width = nw
+		m.height = nh
+		if changed {
+			return m, tea.ClearScreen
+		}
+		return m, nil
+
+	case RefreshMsg:
+		return m, nil
+
+	case tickMsg:
+		m.player.ExpireTempMessage()
+		m.player.CheckSleepTimer()
+		return m, tickCmd(m.player.IsAnimating())
+
+	case tea.MouseMsg:
+		m.handleMouse(msg)
+		return m, nil
+
+	case tea.KeyMsg:
+		if m.handleKey(msg) {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m Model) handleMouse(msg tea.MouseMsg) {
+	snap := m.player.Snapshot()
+
+	// Scroll wheel works across main view and overlays
+	if msg.Button == tea.MouseButtonWheelUp {
+		switch {
+		case snap.SearchMode:
+			m.player.MoveSearchSelection(-1)
+		case snap.ShowGroupOverlay:
+			m.player.MoveGroupSelection(-1)
+		case snap.ShowPlaylistOverlay:
+			m.player.MovePlaylistSelection(-1)
+		case snap.ShowAudioDevOverlay:
+			m.player.MoveAudioDeviceSelection(-1)
+		case snap.ShowHistoryOverlay:
+			m.player.MoveHistorySelection(-1)
+		default:
+			m.player.ChangeSelection(-1)
+		}
+		return
+	}
+	if msg.Button == tea.MouseButtonWheelDown {
+		switch {
+		case snap.SearchMode:
+			m.player.MoveSearchSelection(1)
+		case snap.ShowGroupOverlay:
+			m.player.MoveGroupSelection(1)
+		case snap.ShowPlaylistOverlay:
+			m.player.MovePlaylistSelection(1)
+		case snap.ShowAudioDevOverlay:
+			m.player.MoveAudioDeviceSelection(1)
+		case snap.ShowHistoryOverlay:
+			m.player.MoveHistorySelection(1)
+		default:
+			m.player.ChangeSelection(1)
+		}
+		return
+	}
+
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return
+	}
+
+	// Click in Group Overlay
+	if snap.ShowGroupOverlay {
+		// Header = 3 lines, top border = 1 -> row 0 starts at Y = 4
+		bodyH := maxInt(5, m.height-4)
+		nVisible := maxInt(1, bodyH-2)
+		totalChoices := 1 + len(snap.AvailableGroups)
+		start := maxInt(0, snap.GroupOverlayIdx-nVisible/2)
+		if start+nVisible > totalChoices {
+			start = maxInt(0, totalChoices-nVisible)
+		}
+		rowY := msg.Y - 4
+		if rowY >= 0 && rowY < nVisible {
+			idx := start + rowY
+			if idx >= 0 && idx < totalChoices {
+				if idx == snap.GroupOverlayIdx {
+					m.player.ConfirmGroupSelection()
+				} else {
+					m.player.SelectGroupByIndex(idx)
+				}
+			}
+		}
+		return
+	}
+
+	// Click in RadioBrowser Search results
+	if snap.SearchMode && len(snap.SearchResults) > 0 && !snap.SearchLoading {
+		// Header(3) + SearchInput(3) + ResultsTopBorder(1) + TableHeader(1) = Y 8
+		resultsHeight := maxInt(5, m.height-9)
+		nVisible := maxInt(3, resultsHeight-4)
+		start := maxInt(0, snap.SearchSelectedIdx-nVisible/2)
+		if start+nVisible > len(snap.SearchResults) {
+			start = maxInt(0, len(snap.SearchResults)-nVisible)
+		}
+		rowIdx := msg.Y - 8
+		if rowIdx >= 0 && rowIdx < nVisible {
+			idx := start + rowIdx
+			if idx >= 0 && idx < len(snap.SearchResults) {
+				if idx == snap.SearchSelectedIdx {
+					m.player.PlaySelectedSearchPreview()
+				} else {
+					m.player.SelectSearchByIndex(idx)
+				}
+			}
+		}
+		return
+	}
+
+	// Click in Main View Stations list
+	if !snap.ShowHelpOverlay && !snap.ShowHistoryOverlay {
+		_, _, _, stationsH, _, leftW, isSplit := m.mainGeometry(snap)
+		if isSplit && msg.X >= leftW {
+			return
+		}
+		// Header(3) + NowPlaying(5) + StationsTopBorder(1) = Y 9
+		rowY := msg.Y - 9
+		visibleRows := maxInt(3, stationsH-2)
+		if rowY < 0 || rowY >= visibleRows {
+			return
+		}
+		selectedPos := snap.FilteredPositions[snap.State.SelectedStationIndex]
+		_, _, rows := buildStationRows(snap.VisibleEntries, selectedPos, visibleRows)
+
+		curLine := 0
+		for _, r := range rows {
+			if r.newGroup {
+				if curLine == rowY {
+					return // clicked on group header
+				}
+				curLine++
+			}
+			if curLine == rowY {
+				if r.entry.GlobalIndex == snap.State.SelectedStationIndex {
+					m.player.TogglePlayPause()
+				} else {
+					m.player.SelectStationByGlobalIndex(r.entry.GlobalIndex)
+				}
+				return
+			}
+			curLine++
+		}
+	}
+}
+
+// handleKey processes keyboard input and returns true if the program should quit.
+func (m Model) handleKey(msg tea.KeyMsg) bool {
+	keyStr := msg.String()
+
+	if keyStr == "ctrl+c" {
+		return true
+	}
+
+	snap := m.player.Snapshot()
+
+	if m.player.HasPendingDelete() && strings.ToLower(keyStr) != "d" {
+		if keyStr == "esc" {
+			m.player.CancelPendingDelete(true)
+			return false
+		}
+		m.player.CancelPendingDelete(false)
+	}
+
+	// 0. Station Editor Modal
+	if snap.Editor.Active {
+		switch keyStr {
+		case "esc":
+			m.player.CloseStationEditor()
+		case "tab", "down":
+			m.player.MoveEditorField(1)
+		case "shift+tab", "up":
+			m.player.MoveEditorField(-1)
+		case "enter":
+			m.player.SaveStationEditor()
+		case "backspace":
+			m.player.BackspaceEditorChar()
+		default:
+			if msg.Type == tea.KeySpace {
+				m.player.AppendEditorChar(" ")
+			} else if len(msg.Runes) > 0 {
+				var sb strings.Builder
+				for _, r := range msg.Runes {
+					if r >= 32 {
+						sb.WriteRune(r)
+					}
+				}
+				if sb.Len() > 0 {
+					m.player.AppendEditorChar(sb.String())
+				}
+			}
+		}
+		return false
+	}
+
+	// 1. RadioBrowser search mode
+	if snap.SearchMode {
+		switch keyStr {
+		case "esc":
+			m.player.ExitSearchMode()
+		case "f1":
+			m.player.FetchSearchRanking("votes")
+		case "f2":
+			m.player.FetchSearchRanking("clickcount")
+		case "f3":
+			m.player.FetchSearchRanking("clicktrend")
+		case "up":
+			m.player.MoveSearchSelection(-1)
+		case "down":
+			m.player.MoveSearchSelection(1)
+		case "pgup":
+			m.player.MoveSearchSelection(-10)
+		case "pgdown":
+			m.player.MoveSearchSelection(10)
+		case "tab":
+			m.player.LoadMoreSearch()
+		case "enter":
+			m.player.AddSelectedSearchStation()
+		case "p", "P":
+			m.player.PlaySelectedSearchPreview()
+		case "backspace":
+			m.player.BackspaceSearchQuery()
+		default:
+			if msg.Type == tea.KeySpace {
+				m.player.AppendSearchQuery(" ")
+			} else if len(msg.Runes) > 0 {
+				var sb strings.Builder
+				for _, r := range msg.Runes {
+					if unicode.IsPrint(r) {
+						sb.WriteRune(r)
+					}
+				}
+				if sb.Len() > 0 {
+					m.player.AppendSearchQuery(sb.String())
+				}
+			}
+		}
+		return false
+	}
+
+	// 2. Smart search mode ('/' — local multi-token + inline RadioBrowser discoveries)
+	if snap.LocalSearchMode {
+		switch keyStr {
+		case "esc":
+			m.player.ExitLocalSearchMode()
+		case "enter":
+			m.player.ActivateLocalSearchSelection()
+		case "tab":
+			m.player.AddInlineDiscoveryToM3U()
+		case "backspace":
+			m.player.BackspaceLocalSearch()
+		case "up":
+			m.player.MoveLocalOrInlineSelection(-1)
+		case "down":
+			m.player.MoveLocalOrInlineSelection(1)
+		case "pgup":
+			m.player.MoveLocalOrInlineSelection(-5)
+		case "pgdown":
+			m.player.MoveLocalOrInlineSelection(5)
+		default:
+			if msg.Type == tea.KeySpace {
+				m.player.AppendLocalSearch(" ")
+			} else if len(msg.Runes) > 0 {
+				var sb strings.Builder
+				for _, r := range msg.Runes {
+					if unicode.IsPrint(r) {
+						sb.WriteRune(r)
+					}
+				}
+				if sb.Len() > 0 {
+					m.player.AppendLocalSearch(sb.String())
+				}
+			}
+		}
+		return false
+	}
+
+	// 3. Number input mode
+	if snap.NumberInputMode {
+		switch keyStr {
+		case "enter":
+			buf := snap.NumberBuffer
+			m.player.SetNumberInput(false, "")
+			if buf != "" {
+				if n, err := strconv.Atoi(buf); err == nil {
+					m.player.SelectByNumber(n)
+				}
+			}
+		case "esc":
+			m.player.SetNumberInput(false, "")
+		case "backspace":
+			if len(snap.NumberBuffer) > 0 {
+				m.player.SetNumberInput(true, snap.NumberBuffer[:len(snap.NumberBuffer)-1])
+			}
+		default:
+			var digits strings.Builder
+			for _, r := range msg.Runes {
+				if unicode.IsDigit(r) {
+					digits.WriteRune(r)
+				}
+			}
+			if digits.Len() > 0 {
+				m.player.SetNumberInput(true, snap.NumberBuffer+digits.String())
+			}
+		}
+		return false
+	}
+
+	// 4. Jump-to-letter mode
+	if snap.JumpInputMode {
+		if len(msg.Runes) == 1 && unicode.IsLetter(msg.Runes[0]) {
+			m.player.JumpToLetter(string(msg.Runes[0]))
+		}
+		m.player.SetJumpInput(false)
+		return false
+	}
+
+	// 5. Overlays
+	if snap.ShowGroupOverlay {
+		switch keyStr {
+		case "esc", "g", "G":
+			m.player.CloseGroupPicker()
+		case "up":
+			m.player.MoveGroupSelection(-1)
+		case "down":
+			m.player.MoveGroupSelection(1)
+		case "pgup":
+			m.player.MoveGroupSelection(-5)
+		case "pgdown":
+			m.player.MoveGroupSelection(5)
+		case "enter":
+			m.player.ConfirmGroupSelection()
+		}
+		return false
+	}
+
+	if snap.ShowPlaylistOverlay {
+		switch keyStr {
+		case "esc", "o":
+			m.player.ClosePlaylistPicker()
+		case "up":
+			m.player.MovePlaylistSelection(-1)
+		case "down":
+			m.player.MovePlaylistSelection(1)
+		case "enter":
+			m.player.ConfirmPlaylistSelection()
+		}
+		return false
+	}
+
+	if snap.ShowAudioDevOverlay {
+		switch keyStr {
+		case "esc", "O":
+			m.player.CloseAudioDevicePicker()
+		case "up":
+			m.player.MoveAudioDeviceSelection(-1)
+		case "down":
+			m.player.MoveAudioDeviceSelection(1)
+		case "pgup":
+			m.player.MoveAudioDeviceSelection(-5)
+		case "pgdown":
+			m.player.MoveAudioDeviceSelection(5)
+		case "enter":
+			m.player.ConfirmAudioDeviceSelection()
+		}
+		return false
+	}
+
+	if snap.ShowHelpOverlay {
+		if keyStr == "esc" || keyStr == "?" {
+			m.player.ToggleHelp()
+		}
+		return false
+	}
+
+	if snap.ShowHistoryOverlay {
+		if snap.HistorySearchMode {
+			switch keyStr {
+			case "esc":
+				m.player.SetHistorySearchMode(false)
+			case "enter":
+				m.player.TuneSelectedHistoryStation()
+			case "backspace":
+				m.player.BackspaceHistorySearch()
+			case "up":
+				m.player.MoveHistorySelection(-1)
+			case "down":
+				m.player.MoveHistorySelection(1)
+			default:
+				if msg.Type == tea.KeySpace {
+					m.player.AppendHistorySearch(" ")
+				} else if len(msg.Runes) > 0 {
+					var sb strings.Builder
+					for _, r := range msg.Runes {
+						if unicode.IsPrint(r) {
+							sb.WriteRune(r)
+						}
+					}
+					if sb.Len() > 0 {
+						m.player.AppendHistorySearch(sb.String())
+					}
+				}
+			}
+			return false
+		}
+		switch keyStr {
+		case "esc", "h", "H":
+			m.player.ToggleHistory()
+		case "/":
+			m.player.SetHistorySearchMode(true)
+		case "up":
+			m.player.MoveHistorySelection(-1)
+		case "down":
+			m.player.MoveHistorySelection(1)
+		case "pgup":
+			m.player.MoveHistorySelection(-5)
+		case "pgdown":
+			m.player.MoveHistorySelection(5)
+		case "enter":
+			m.player.TuneSelectedHistoryStation()
+		}
+		return false
+	}
+
+	// 6. Normal mode keybindings
+	switch keyStr {
+	case "q", "Q":
+		return true
+	case "p", "P", " ", "enter":
+		m.player.TogglePlayPause()
+	case "x", "X":
+		m.player.StopPlayback()
+	case "n":
+		m.player.NextStation(1)
+	case "N":
+		m.player.NextStation(-1)
+	case "m", "M":
+		m.player.ToggleMute()
+	case "+", "=":
+		m.player.ChangeVolume(5)
+	case "-", "_":
+		m.player.ChangeVolume(-5)
+	case "up":
+		m.player.ChangeSelection(-1)
+	case "down":
+		m.player.ChangeSelection(1)
+	case "shift+up":
+		m.player.MoveSelectedStation(-1)
+	case "shift+down":
+		m.player.MoveSelectedStation(1)
+	case "pgup":
+		m.player.ChangeSelection(-5)
+	case "pgdown":
+		m.player.ChangeSelection(5)
+	case "home":
+		m.player.SelectFirstOrLast(true)
+	case "end":
+		m.player.SelectFirstOrLast(false)
+	case "t":
+		m.player.ToggleNotifications()
+	case "T":
+		m.player.CycleTheme()
+	case "l", "L":
+		m.player.ToggleLogging()
+	case "r", "R":
+		m.player.ToggleRecording()
+	case "s", "S":
+		m.player.ExportHistory()
+	case "h", "H":
+		m.player.ToggleHistory()
+	case "b", "B":
+		m.player.EnterSearchMode()
+	case "G":
+		m.player.CycleGroupFilter()
+	case "g":
+		m.player.OpenGroupPicker()
+	case "*":
+		m.player.ToggleFavorite()
+	case "f", "F":
+		m.player.ToggleFavoritesOnly()
+	case "esc":
+		m.player.ClearFiltersIfActive()
+	case "d", "D":
+		m.player.RemoveSelectedStation()
+	case "u", "U":
+		m.player.UndoDelete()
+	case "/":
+		m.player.EnterLocalSearchMode()
+	case "e":
+		m.player.CycleEQ()
+	case "E":
+		m.player.OpenEditStation()
+	case "a":
+		m.player.OpenAddStation()
+	case "A":
+		m.player.ToggleAutoReconnect()
+	case "o":
+		m.player.OpenPlaylistPicker()
+	case "O":
+		m.player.OpenAudioDevicePicker()
+	case "C":
+		m.player.StartHealthCheck()
+	case "z", "Z":
+		m.player.CycleSleepTimer()
+	case "?":
+		m.player.ToggleHelp()
+	case "j", "J":
+		m.player.SetJumpInput(true)
+	default:
+		if len(msg.Runes) == 1 {
+			r := msg.Runes[0]
+			if unicode.IsDigit(r) {
+				m.player.SetNumberInput(true, string(r))
+			} else if unicode.IsLetter(r) {
+				m.player.JumpToLetter(string(r))
+			}
+		}
+	}
+	return false
+}
+
+// View renders the current UI screen.
+func (m Model) View() string {
+	snap := m.player.Snapshot()
+	applyTheme(snap.Theme)
+
+	if snap.Editor.Active {
+		return m.renderEditor(snap)
+	}
+	if snap.ShowPlaylistOverlay {
+		return m.renderPlaylists(snap)
+	}
+	if snap.ShowAudioDevOverlay {
+		return m.renderAudioDevices(snap)
+	}
+	if snap.SearchMode {
+		return m.renderSearch(snap)
+	}
+	if snap.ShowGroupOverlay {
+		return m.renderGroups(snap)
+	}
+	if snap.ShowHistoryOverlay {
+		return m.renderHistory(snap)
+	}
+	if snap.ShowHelpOverlay {
+		return m.renderHelp(snap)
+	}
+	return m.renderMain(snap)
+}
+
+// Modern color palette
+var (
+	colCyan    = lipgloss.Color("#38BDF8")
+	colViolet  = lipgloss.Color("#A78BFA")
+	colEmerald = lipgloss.Color("#34D399")
+	colAmber   = lipgloss.Color("#FBBF24")
+	colRose    = lipgloss.Color("#FB7185")
+	colSlate   = lipgloss.Color("#64748B")
+	colBorder  = lipgloss.Color("#334155")
+	colSelect  = lipgloss.Color("#312E81")
+	colWhite   = lipgloss.Color("#F8FAFC")
+	colMuted   = lipgloss.Color("#94A3B8")
+
+	stBrand       = lipgloss.NewStyle().Foreground(lipgloss.Color("#0F172A")).Background(colCyan).Bold(true).Padding(0, 1)
+	stVerPill     = lipgloss.NewStyle().Foreground(colCyan).Bold(true)
+	stCyanBold    = lipgloss.NewStyle().Foreground(colCyan).Bold(true)
+	stCyan        = lipgloss.NewStyle().Foreground(colCyan)
+	stVioletBold  = lipgloss.NewStyle().Foreground(colViolet).Bold(true)
+	stViolet      = lipgloss.NewStyle().Foreground(colViolet)
+	stEmeraldBold = lipgloss.NewStyle().Foreground(colEmerald).Bold(true)
+	stEmerald     = lipgloss.NewStyle().Foreground(colEmerald)
+	stAmberBold   = lipgloss.NewStyle().Foreground(colAmber).Bold(true)
+	stAmber       = lipgloss.NewStyle().Foreground(colAmber)
+	stRoseBold    = lipgloss.NewStyle().Foreground(colRose).Bold(true)
+	stRose        = lipgloss.NewStyle().Foreground(colRose)
+	stWhiteBold   = lipgloss.NewStyle().Foreground(colWhite).Bold(true)
+	stWhite       = lipgloss.NewStyle().Foreground(colWhite)
+	stMuted       = lipgloss.NewStyle().Foreground(colMuted)
+	stDim         = lipgloss.NewStyle().Foreground(colSlate)
+	stDimItalic   = lipgloss.NewStyle().Foreground(colSlate).Italic(true)
+
+	stPillLive   = lipgloss.NewStyle().Foreground(lipgloss.Color("#052E16")).Background(colEmerald).Bold(true).Padding(0, 1)
+	stPillPaused = lipgloss.NewStyle().Foreground(lipgloss.Color("#451A03")).Background(colAmber).Bold(true).Padding(0, 1)
+	stPillStop   = lipgloss.NewStyle().Foreground(lipgloss.Color("#4C0519")).Background(colRose).Bold(true).Padding(0, 1)
+	stPillRec    = lipgloss.NewStyle().Foreground(colWhite).Background(lipgloss.Color("#E11D48")).Bold(true).Padding(0, 1)
+	stKeyCap     = lipgloss.NewStyle().Foreground(colCyan).Background(lipgloss.Color("#1E293B")).Bold(true).Padding(0, 1)
+	stSelectRow  = lipgloss.NewStyle().Foreground(colWhite).Background(colSelect).Bold(true)
+	stTagBadge   = lipgloss.NewStyle().Foreground(colViolet).Background(lipgloss.Color("#1E1B4B")).Padding(0, 1)
+)
+
+func renderTitledBox(title, body string, borderColor lipgloss.Color, width, height int) string {
+	innerW := maxInt(10, width-2)
+	bodyLines := strings.Split(body, "\n")
+	for i := range bodyLines {
+		if lipgloss.Width(bodyLines[i]) > innerW {
+			bodyLines[i] = ansi.Truncate(bodyLines[i], innerW, "")
+		}
+	}
+	if height > 2 && len(bodyLines) > height-2 {
+		bodyLines = bodyLines[:height-2]
+	}
+	body = strings.Join(bodyLines, "\n")
+
+	box := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(borderColor).
+		Width(innerW)
+	if height > 2 {
+		box = box.Height(height - 2)
+	}
+	rendered := box.Render(body)
+	if title == "" {
+		return rendered
+	}
+	lines := strings.Split(rendered, "\n")
+	if len(lines) == 0 {
+		return rendered
+	}
+	bStyle := lipgloss.NewStyle().Foreground(borderColor)
+	cleanTitle := " " + title + " "
+	maxTitleW := maxInt(4, innerW-4)
+	if lipgloss.Width(cleanTitle) > maxTitleW {
+		cleanTitle = ansi.Truncate(cleanTitle, maxTitleW, "…") + " "
+	}
+	titleW := lipgloss.Width(cleanTitle)
+	if titleW < innerW-2 {
+		leftDash := 2
+		rightDash := innerW - leftDash - titleW
+		lines[0] = bStyle.Render("╭"+strings.Repeat("─", leftDash)) +
+			cleanTitle +
+			bStyle.Render(strings.Repeat("─", rightDash)+"╮")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) renderHeader(snap player.Snapshot) string {
+	now := time.Now().Format("15:04:05")
+	elapsed := time.Since(snap.SessionStartTime)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	sec := int(elapsed.Seconds())
+	h, rem := sec/3600, sec%3600
+	min, s := rem/60, rem%60
+	uptime := fmt.Sprintf("%02d:%02d", min, s)
+	if h > 0 {
+		uptime = fmt.Sprintf("%02d:%02d:%02d", h, min, s)
+	}
+
+	filled := int(math.Round(float64(snap.State.Volume) / 100.0 * 10.0))
+	barFull := strings.Repeat("━", filled)
+	barEmpty := strings.Repeat("─", 10-filled)
+
+	var left []string
+	if snap.Color {
+		left = append(left, stBrand.Render("♫ RADIO PLAYER"))
+	} else {
+		left = append(left, stCyanBold.Render("♫ RADIO PLAYER"))
+	}
+	left = append(left, stVerPill.Render("v"+models.Version))
+
+	var badges []string
+	if snap.SleepRemaining > 0 {
+		mRem := int(snap.SleepRemaining.Minutes())
+		sRem := int(snap.SleepRemaining.Seconds()) % 60
+		badges = append(badges, stVioletBold.Render(fmt.Sprintf("💤 %02d:%02d", mRem, sRem)))
+	}
+	if m.width >= 108 && snap.EqPresetIdx != 0 {
+		badges = append(badges, stViolet.Render("🎧 "+snap.EqPresetName))
+	}
+	if m.width >= 96 {
+		if snap.LoggingEnabled {
+			badges = append(badges, stRoseBold.Render("📝 LOG"))
+		}
+		if snap.State.ShowSongPopups {
+			badges = append(badges, stCyan.Render("🔔"))
+		} else {
+			badges = append(badges, stDim.Render("🔕"))
+		}
+	}
+
+	var volPart string
+	if snap.State.IsMuted {
+		if m.width >= 72 {
+			volPart = stRose.Render(fmt.Sprintf("🔇 %s%s %3d%%", barFull, barEmpty, snap.State.Volume))
+		} else {
+			volPart = stRose.Render(fmt.Sprintf("🔇 %d%%", snap.State.Volume))
+		}
+	} else {
+		if m.width >= 72 {
+			volPart = stEmeraldBold.Render("🔊 "+barFull) + stDim.Render(barEmpty) + stEmeraldBold.Render(fmt.Sprintf(" %3d%%", snap.State.Volume))
+		} else {
+			volPart = stEmeraldBold.Render(fmt.Sprintf("🔊 %d%%", snap.State.Volume))
+		}
+	}
+
+	var right []string
+	if len(badges) > 0 {
+		right = append(right, strings.Join(badges, "  "))
+	}
+	right = append(right, volPart)
+	if m.width >= 88 {
+		right = append(right, stAmber.Render("⏱ "+uptime))
+	}
+	right = append(right, stWhite.Render("🕒 "+now))
+
+	leftStr := strings.Join(left, " ")
+	rightStr := strings.Join(right, "  ")
+	innerW := maxInt(10, m.width-4)
+	gap := innerW - lipgloss.Width(leftStr) - lipgloss.Width(rightStr)
+	var line string
+	if gap >= 1 {
+		line = " " + leftStr + strings.Repeat(" ", gap) + rightStr
+	} else {
+		line = ansi.Truncate(" "+leftStr+"  "+rightStr, maxInt(8, m.width-4), "…")
+	}
+
+	return renderTitledBox("", line, colCyan, m.width, 3)
+}
+
+var (
+	eqHeights = [12]int{2, 4, 6, 5, 7, 4, 6, 8, 5, 7, 4, 3}
+	eqLevels  = [8]string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
+	eqCached  [8]string
+)
+
+func rebuildEQCache() {
+	for i, seg := range eqLevels {
+		level := i + 1
+		switch {
+		case level >= 6:
+			eqCached[i] = stVioletBold.Render(seg)
+		case level >= 4:
+			eqCached[i] = stCyanBold.Render(seg)
+		default:
+			eqCached[i] = stEmerald.Render(seg)
+		}
+	}
+}
+
+func renderEqualizer() string {
+	if eqCached[0] == "" {
+		rebuildEQCache()
+	}
+	t := int(time.Now().UnixMilli() / 160)
+	var b strings.Builder
+	b.Grow(12 * 16)
+	for i, h := range eqHeights {
+		amp := (t + i*3) % (h + 2)
+		level := 1 + (amp % h)
+		idx := level - 1
+		if idx >= len(eqCached) {
+			idx = len(eqCached) - 1
+		}
+		b.WriteString(eqCached[idx])
+	}
+	return b.String()
+}
+
+func (m Model) renderNowPlaying(snap player.Snapshot) string {
+	si := snap.State.StreamInfo
+	var pill string
+	borderColor := colBorder
+	switch {
+	case snap.State.IsPlaying && !snap.State.IsPaused:
+		pill = stPillLive.Render("▶ LIVE")
+		borderColor = colEmerald
+	case snap.State.IsPaused:
+		pill = stPillPaused.Render("⏸ PAUSA")
+		borderColor = colAmber
+	default:
+		pill = stPillStop.Render("⏹ FERMO")
+		borderColor = colBorder
+	}
+
+	stationPart := stDim.Render("  Nessuna stazione attiva")
+	if snap.State.PlayingStationIndex >= 0 && snap.State.PlayingStationIndex < len(snap.Stations) {
+		st := snap.Stations[snap.State.PlayingStationIndex]
+		fav := ""
+		if snap.Favorites[st.URL] {
+			fav = stAmberBold.Render("★ ")
+		}
+		stationPart = "  " + fav + stCyanBold.Render("📡 "+st.Name) + "  " + stTagBadge.Render(st.Group())
+	} else if snap.PreviewStation != nil {
+		stationPart = "  " + stVioletBold.Render("👂 "+snap.PreviewStation.Name+" (anteprima)")
+	}
+
+	recBadge := ""
+	if snap.IsRecording {
+		recBadge = "  " + stPillRec.Render("● REC")
+	}
+	line1 := " " + pill + stationPart + recBadge
+
+	var line2 string
+	if si.Artist != "" && si.Song != "" {
+		st := si.GetSongTime(snap.State.IsPlaying, snap.State.IsPaused)
+		timeStr := ""
+		if st != "00:00" {
+			timeStr = " " + stAmber.Render("["+st+"]")
+		}
+		eq := ""
+		if snap.State.IsPlaying && !snap.State.IsPaused {
+			eq = "  " + renderEqualizer()
+		}
+		line2 = " " + stVioletBold.Render("🎤 "+si.Artist) + stDim.Render("  •  ") + stWhiteBold.Render("🎼 "+si.Song) + timeStr + eq
+	} else if si.Song != "" || si.Title != "" {
+		song := si.Song
+		if song == "" {
+			song = si.Title
+		}
+		st := si.GetSongTime(snap.State.IsPlaying, snap.State.IsPaused)
+		timeStr := ""
+		if st != "00:00" {
+			timeStr = " " + stAmber.Render("["+st+"]")
+		}
+		eq := ""
+		if snap.State.IsPlaying && !snap.State.IsPaused {
+			eq = "  " + renderEqualizer()
+		}
+		line2 = " " + stWhiteBold.Render("🎼 "+song) + timeStr + eq
+	} else if snap.State.IsPlaying {
+		eq := ""
+		if !snap.State.IsPaused {
+			eq = "  " + renderEqualizer()
+		}
+		line2 = " " + stDimItalic.Render("🎼 In attesa dei metadata dello stream...") + eq
+	} else {
+		line2 = " " + stDimItalic.Render("Premi Spazio o Invio sulla stazione selezionata per iniziare l'ascolto")
+	}
+
+	var line3 string
+	if snap.TempMessage != "" {
+		line3 = " " + stAmberBold.Render("💬 "+snap.TempMessage)
+	} else {
+		var tech []string
+		if si.AudioBitrate != "" || si.Bitrate != "" {
+			br := si.AudioBitrate
+			if br == "" {
+				br = si.Bitrate
+			}
+			tech = append(tech, stCyan.Render("⚡ "+br))
+		}
+		if si.Codec != "" {
+			tech = append(tech, stMuted.Render(si.Codec))
+		}
+		if si.CacheDuration != "" {
+			tech = append(tech, stMuted.Render("Buf "+si.CacheDuration))
+		}
+		if si.BufferStatus != "" {
+			if si.BufferStatus == "BUFFERING" {
+				tech = append(tech, stRoseBold.Render("🔄 BUFFERING"))
+			} else if pct, err := strconv.Atoi(strings.TrimSuffix(si.BufferStatus, "%")); err == nil && strings.HasSuffix(si.BufferStatus, "%") {
+				if pct < 30 {
+					tech = append(tech, stAmber.Render(fmt.Sprintf("📦 Cache %d%%", pct)))
+				} else {
+					tech = append(tech, stEmerald.Render(fmt.Sprintf("📦 Cache %d%%", pct)))
+				}
+			} else {
+				tech = append(tech, stEmerald.Render("📦 "+si.BufferStatus))
+			}
+		}
+		if len(tech) > 0 {
+			line3 = " " + strings.Join(tech, stDim.Render("  •  "))
+		}
+	}
+
+	maxLineW := maxInt(10, m.width-4)
+	parts := []string{
+		ansi.Truncate(line1, maxLineW, "…"),
+		ansi.Truncate(line2, maxLineW, "…"),
+	}
+	if line3 != "" {
+		parts = append(parts, ansi.Truncate(line3, maxLineW, "…"))
+	}
+
+	title := stEmeraldBold.Render("Now Playing")
+	if !snap.State.IsPlaying {
+		title = stMuted.Render("Now Playing")
+	}
+	if snap.EqPresetIdx != 0 {
+		title += "  " + stViolet.Render("🎧 "+snap.EqPresetName)
+	}
+
+	return renderTitledBox(title, strings.Join(parts, "\n"), borderColor, m.width, 5)
+}
+
+type stationRow struct {
+	entry    player.VisibleEntry
+	newGroup bool
+}
+
+func buildStationRows(entries []player.VisibleEntry, selectedPos, budget int) (int, int, []stationRow) {
+	if budget < 1 {
+		budget = 1
+	}
+	start := selectedPos - budget/2
+	if start < 0 {
+		start = 0
+	}
+
+	build := func(from int) ([]stationRow, int) {
+		var rows []stationRow
+		used := 0
+		lastGroup := "\x00__unset__"
+		end := from
+		for pos := from; pos < len(entries); pos++ {
+			e := entries[pos]
+			g := e.Station.Group()
+			newGrp := g != lastGroup
+			need := 1
+			if newGrp {
+				need++
+			}
+			if used+need > budget {
+				break
+			}
+			rows = append(rows, stationRow{entry: e, newGroup: newGrp})
+			used += need
+			lastGroup = g
+			end = pos + 1
+		}
+		return rows, end
+	}
+
+	rows, end := build(start)
+	if selectedPos >= end && len(entries) > 0 {
+		start = selectedPos
+		rows, end = build(start)
+	}
+	return start, end, rows
+}
+
+func (m Model) renderStations(snap player.Snapshot, boxWidth, boxHeight int) string {
+	entries := snap.VisibleEntries
+	nStations := len(entries)
+	totalStations := len(snap.Stations)
+	selectedPos := snap.FilteredPositions[snap.State.SelectedStationIndex]
+	visibleRows := maxInt(3, boxHeight-2)
+	innerW := maxInt(16, boxWidth-4)
+
+	if snap.LocalSearchMode && (len(snap.InlineDiscoveries) > 0 || snap.InlineLoading) {
+		return m.renderSmartSearchStations(snap, boxWidth, boxHeight, visibleRows, innerW)
+	}
+
+	startIdx, endIdx, rows := buildStationRows(entries, selectedPos, visibleRows)
+	showScroll := nStations > (endIdx - startIdx)
+
+	// Scrollbar geometry
+	thumbStart, thumbEnd := 0, -1
+	if showScroll && nStations > 0 {
+		thumbSize := maxInt(1, (visibleRows*(endIdx-startIdx))/nStations)
+		thumbStart = (startIdx * visibleRows) / nStations
+		if thumbStart+thumbSize > visibleRows {
+			thumbStart = visibleRows - thumbSize
+		}
+		thumbEnd = thumbStart + thumbSize
+	}
+
+	var lines []string
+	if len(entries) == 0 {
+		lines = append(lines, ansi.Truncate("  "+stDimItalic.Render("Nessuna stazione con i filtri attivi (Esc per rimuovere)"), innerW, "…"))
+	} else {
+		query := ""
+		if snap.LocalSearchMode {
+			query = strings.ToLower(snap.LocalSearchQuery)
+		}
+
+		contentW := innerW
+		if showScroll {
+			contentW = maxInt(12, innerW-2)
+		}
+		nameBudget := maxInt(10, contentW-16)
+
+		lineNum := 0
+		appendRow := func(text string) {
+			if showScroll {
+				bar := stDim.Render("│")
+				if lineNum >= thumbStart && lineNum < thumbEnd {
+					bar = stCyan.Render("█")
+				}
+				lines = append(lines, padRightTo(text, contentW)+" "+bar)
+			} else {
+				lines = append(lines, text)
+			}
+			lineNum++
+		}
+
+		for _, row := range rows {
+			if row.newGroup {
+				grp := truncateDisplay(row.entry.Station.Group(), maxInt(6, contentW-10))
+				dashCount := maxInt(2, contentW-lipgloss.Width(grp)-8)
+				hdr := "   " + stVioletBold.Render("── "+grp+" ") + stDim.Render(strings.Repeat("─", dashCount))
+				appendRow(hdr)
+			}
+
+			gIdx := row.entry.GlobalIndex
+			st := row.entry.Station
+			favStar := " "
+			if snap.Favorites[st.URL] {
+				favStar = "★"
+			}
+
+			isSelected := gIdx == snap.State.SelectedStationIndex
+			isPlaying := gIdx == snap.State.PlayingStationIndex && snap.State.IsPlaying
+
+			marker := "  "
+			if isSelected {
+				marker = "▸ "
+			}
+			playIcon := " "
+			if isPlaying {
+				if snap.State.IsPaused {
+					playIcon = "⏸"
+				} else {
+					playIcon = "▶"
+				}
+			}
+
+			numStr := fmt.Sprintf("%3d", gIdx+1)
+			healthChar := " "
+			switch snap.HealthStatus[st.URL] {
+			case "ok":
+				healthChar = "●"
+			case "err":
+				healthChar = "×"
+			case "checking":
+				healthChar = "◐"
+			}
+			dispName := truncateDisplay(st.Name, maxInt(8, nameBudget-2))
+
+			var rowStr string
+			if isSelected && !(snap.LocalSearchMode && snap.InlineSelectedIdx >= 0) {
+				plain := fmt.Sprintf(" %s%s %s%s %s %s", marker, playIcon, favStar, healthChar, numStr, dispName)
+				rowStr = stSelectRow.Render(padRightTo(plain, contentW))
+			} else {
+				starStyled := " "
+				if favStar == "★" {
+					starStyled = stAmberBold.Render("★")
+				}
+				healthStyled := " "
+				switch snap.HealthStatus[st.URL] {
+				case "ok":
+					healthStyled = stEmerald.Render("●")
+				case "err":
+					healthStyled = stRose.Render("×")
+				case "checking":
+					healthStyled = stAmber.Render("◐")
+				}
+				playStyled := " "
+				if isPlaying {
+					if snap.State.IsPaused {
+						playStyled = stAmberBold.Render("⏸")
+					} else {
+						playStyled = stEmeraldBold.Render("▶")
+					}
+				}
+				namePart := stWhite.Render(dispName)
+				if isPlaying {
+					namePart = stEmeraldBold.Render(dispName)
+				} else if query != "" {
+					if idx := strings.Index(strings.ToLower(dispName), query); idx >= 0 {
+						before := dispName[:idx]
+						match := dispName[idx : idx+len(query)]
+						after := dispName[idx+len(query):]
+						namePart = stWhite.Render(before) + stAmberBold.Render(match) + stWhite.Render(after)
+					}
+				}
+				rowStr = " " + marker + playStyled + " " + starStyled + healthStyled + " " + stDim.Render(numStr) + " " + namePart
+			}
+			appendRow(rowStr)
+		}
+	}
+
+	titleParts := []string{stCyanBold.Render("📻 Stazioni")}
+	if snap.ShowFavoritesOnly {
+		titleParts = append(titleParts, stAmberBold.Render("★"))
+	}
+	if snap.GroupFilter != nil {
+		titleParts = append(titleParts, stTagBadge.Render(*snap.GroupFilter))
+	}
+	if snap.LocalSearchMode && snap.LocalSearchQuery != "" {
+		titleParts = append(titleParts, stVioletBold.Render("/"+snap.LocalSearchQuery))
+	}
+	if nStations != totalStations {
+		titleParts = append(titleParts, stMuted.Render(fmt.Sprintf("(%d/%d)", nStations, totalStations)))
+	} else {
+		titleParts = append(titleParts, stMuted.Render(fmt.Sprintf("(%d)", nStations)))
+	}
+	if len(entries) > 0 && len(rows) > 0 {
+		titleParts = append(titleParts, stDim.Render(fmt.Sprintf("[%d–%d]", startIdx+1, endIdx)))
+	}
+
+	return renderTitledBox(strings.Join(titleParts, " "), strings.Join(lines, "\n"), colCyan, boxWidth, boxHeight)
+}
+
+func (m Model) renderSmartSearchStations(snap player.Snapshot, boxWidth, boxHeight, visibleRows, innerW int) string {
+	type item struct {
+		isHeader bool
+		text     string
+		selected bool
+	}
+
+	var all []item
+	if len(snap.VisibleEntries) > 0 {
+		all = append(all, item{
+			isHeader: true,
+			text:     stVioletBold.Render(fmt.Sprintf("   ── 📁 Nella Playlist (%d) ", len(snap.VisibleEntries))) + stDim.Render(strings.Repeat("─", maxInt(2, innerW-28))),
+		})
+		for _, e := range snap.VisibleEntries {
+			st := e.Station
+			isSel := snap.InlineSelectedIdx < 0 && e.GlobalIndex == snap.State.SelectedStationIndex
+			isPlay := e.GlobalIndex == snap.State.PlayingStationIndex && snap.State.IsPlaying
+			marker := "  "
+			if isSel {
+				marker = "▸ "
+			}
+			playIcon := " "
+			if isPlay {
+				playIcon = "▶"
+			}
+			fav := " "
+			if snap.Favorites[st.URL] {
+				fav = "★"
+			}
+			name := truncateDisplay(st.Name, maxInt(10, innerW-14))
+			if isSel {
+				all = append(all, item{selected: true, text: stSelectRow.Render(padRightTo(fmt.Sprintf(" %s%s %s %3d %s", marker, playIcon, fav, e.GlobalIndex+1, name), innerW))})
+			} else {
+				all = append(all, item{text: fmt.Sprintf(" %s%s %s %s %s", marker, stEmeraldBold.Render(playIcon), stAmberBold.Render(fav), stDim.Render(fmt.Sprintf("%3d", e.GlobalIndex+1)), stWhite.Render(name))})
+			}
+		}
+	}
+
+	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	spin := spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+	hdrLabel := fmt.Sprintf("   ── 🌐 Scoperte Online (%d) ", len(snap.InlineDiscoveries))
+	if snap.InlineLoading {
+		hdrLabel = fmt.Sprintf("   ── 🌐 Ricerca online %s ", spin)
+	}
+	all = append(all, item{
+		isHeader: true,
+		text:     stCyanBold.Render(hdrLabel) + stDim.Render(strings.Repeat("─", maxInt(2, innerW-lipgloss.Width(hdrLabel)-1))),
+	})
+
+	for i, st := range snap.InlineDiscoveries {
+		isSel := snap.InlineSelectedIdx == i
+		marker := "  "
+		if isSel {
+			marker = "▸ "
+		}
+		metaTag := st.Metadata["rb-country"]
+		if br := st.Metadata["rb-bitrate"]; br != "" && br != "0" {
+			if metaTag != "" {
+				metaTag += " • " + br + "k"
+			} else {
+				metaTag = br + "k"
+			}
+		}
+		tagStr := ""
+		if metaTag != "" {
+			tagStr = " [" + truncateDisplay(metaTag, 18) + "]"
+		}
+		nameBudget := maxInt(10, innerW-lipgloss.Width(tagStr)-8)
+		name := truncateDisplay(st.Name, nameBudget)
+		if isSel {
+			plain := fmt.Sprintf(" %s🌐 %s%s", marker, name, tagStr)
+			all = append(all, item{selected: true, text: stSelectRow.Render(padRightTo(plain, innerW))})
+		} else {
+			all = append(all, item{text: " " + marker + "🌐 " + stWhite.Render(name) + stDim.Render(tagStr)})
+		}
+	}
+
+	selItemIdx := 0
+	for i, it := range all {
+		if it.selected {
+			selItemIdx = i
+			break
+		}
+	}
+
+	start := maxInt(0, selItemIdx-visibleRows/2)
+	if start+visibleRows > len(all) {
+		start = maxInt(0, len(all)-visibleRows)
+	}
+	end := minInt(len(all), start+visibleRows)
+
+	var lines []string
+	for i := start; i < end; i++ {
+		lines = append(lines, ansi.Truncate(all[i].text, innerW, "…"))
+	}
+
+	title := stCyanBold.Render("🔍 Ricerca") + " " + stVioletBold.Render("/"+snap.LocalSearchQuery) + " " +
+		stMuted.Render(fmt.Sprintf("(%d locali • %d online)", len(snap.VisibleEntries), len(snap.InlineDiscoveries)))
+	return renderTitledBox(title, strings.Join(lines, "\n"), colViolet, boxWidth, boxHeight)
+}
+
+func (m Model) renderInspectorAndFeed(snap player.Snapshot, boxWidth, boxHeight int) string {
+	inspectorH := minInt(maxInt(9, boxHeight/2), 13)
+	if boxHeight < 14 {
+		inspectorH = boxHeight
+	}
+	feedH := boxHeight - inspectorH
+
+	innerW := maxInt(16, boxWidth-4)
+	var detLines []string
+
+	if snap.LocalSearchMode && snap.InlineSelectedIdx >= 0 && snap.InlineSelectedIdx < len(snap.InlineDiscoveries) {
+		st := snap.InlineDiscoveries[snap.InlineSelectedIdx]
+		detLines = append(detLines, stWhiteBold.Render(truncateDisplay(st.Name, innerW)))
+		country := st.Metadata["rb-country"]
+		if country == "" {
+			country = "Online"
+		}
+		detLines = append(detLines, stTagBadge.Render(country)+"  "+stCyan.Render("🌐 RadioBrowser"))
+		if tags := st.Metadata["rb-tags"]; tags != "" {
+			detLines = append(detLines, stDim.Render(truncateDisplay("Tag: "+tags, innerW)))
+		} else {
+			detLines = append(detLines, stDim.Render(truncateDisplay(st.URL, innerW)))
+		}
+	} else if snap.State.SelectedStationIndex >= 0 && snap.State.SelectedStationIndex < len(snap.Stations) {
+		st := snap.Stations[snap.State.SelectedStationIndex]
+		favBadge := stDim.Render("☆ Non preferita")
+		if snap.Favorites[st.URL] {
+			favBadge = stAmberBold.Render("★ Preferita")
+		}
+		detLines = append(detLines, stWhiteBold.Render(truncateDisplay(st.Name, innerW)))
+		detLines = append(detLines, stTagBadge.Render(st.Group())+"  "+favBadge)
+		detLines = append(detLines, stDim.Render(truncateDisplay(st.URL, innerW)))
+	} else {
+		detLines = append(detLines, stDimItalic.Render("Nessuna stazione selezionata"))
+	}
+
+	detLines = append(detLines, stDim.Render(strings.Repeat("─", minInt(innerW, 36))))
+
+	eqLabel := stMuted.Render(snap.EqPresetName)
+	if snap.EqPresetIdx != 0 {
+		eqLabel = stVioletBold.Render(snap.EqPresetName)
+	}
+	reconnLabel := stRose.Render("OFF")
+	if snap.AutoReconnect {
+		reconnLabel = stEmerald.Render("ON")
+	}
+	sleepLabel := stDim.Render("OFF")
+	if snap.SleepRemaining > 0 {
+		sleepLabel = stVioletBold.Render(fmt.Sprintf("%02d:%02d", int(snap.SleepRemaining.Minutes()), int(snap.SleepRemaining.Seconds())%60))
+	}
+
+	detLines = append(detLines, fmt.Sprintf("%s %s   %s %s",
+		stDim.Render("EQ:"), eqLabel,
+		stDim.Render("Auto-Reconn:"), reconnLabel,
+	))
+	detLines = append(detLines, fmt.Sprintf("%s %s   %s %s",
+		stDim.Render("Sleep:"), sleepLabel,
+		stDim.Render("Tema:"), stCyan.Render(snap.Theme),
+	))
+
+	if snap.State.IsPlaying {
+		si := snap.State.StreamInfo
+		uptime := si.GetUptime(snap.State.IsPlaying, snap.State.IsPaused)
+		br := si.AudioBitrate
+		if br == "" {
+			br = si.Bitrate
+		}
+		if br == "" {
+			br = "—"
+		}
+		codec := si.Codec
+		if codec == "" {
+			codec = "—"
+		}
+		detLines = append(detLines, fmt.Sprintf("%s %s   %s %s   %s %s",
+			stDim.Render("Codec:"), stCyan.Render(codec),
+			stDim.Render("Rate:"), stCyan.Render(br),
+			stDim.Render("Play:"), stAmber.Render(uptime),
+		))
+	}
+
+	for i := range detLines {
+		detLines[i] = ansi.Truncate(detLines[i], innerW, "…")
+	}
+
+	inspectorBox := renderTitledBox(stVioletBold.Render("✨ Dettagli"), strings.Join(detLines, "\n"), colBorder, boxWidth, inspectorH)
+	if feedH < 5 {
+		return inspectorBox
+	}
+
+	maxItems := maxInt(1, feedH-2)
+	var feedLines []string
+	recent := snap.RecentHistory
+	if len(recent) == 0 {
+		feedLines = append(feedLines, ansi.Truncate(stDimItalic.Render("Nessun brano recente registrato"), innerW, "…"))
+	} else {
+		shown := 0
+		for i := len(recent) - 1; i >= 0 && shown < maxItems; i-- {
+			e := recent[i]
+			ts := "     "
+			if len(e.Timestamp) >= 16 {
+				ts = e.Timestamp[11:16]
+			}
+			label := e.Song
+			if e.Artist != "" {
+				label = e.Artist + " - " + e.Song
+			}
+			feedLines = append(feedLines, stDim.Render(ts)+" "+stWhite.Render(truncateDisplay(label, maxInt(10, innerW-6))))
+			shown++
+		}
+	}
+
+	feedBox := renderTitledBox(stCyanBold.Render("📜 Brani Recenti"), strings.Join(feedLines, "\n"), colBorder, boxWidth, feedH)
+	return inspectorBox + "\n" + feedBox
+}
+
+func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color) {
+	cursor := " "
+	if (time.Now().UnixMilli()/320)%2 == 0 {
+		cursor = "_"
+	}
+
+	kc := func(k, label string) string {
+		if snap.Color {
+			return stKeyCap.Render(k) + " " + stMuted.Render(label)
+		}
+		return "[" + k + "] " + label
+	}
+
+	innerW := maxInt(10, m.width-4)
+	var promptLines []string
+	borderColor := colBorder
+
+	switch {
+	case snap.LocalSearchMode:
+		borderColor = colViolet
+		promptLines = append(promptLines, ansi.Truncate(" "+stVioletBold.Render("🔍 CERCA (Stile/Paese/Nome): ")+stWhiteBold.Render("/"+snap.LocalSearchQuery+cursor)+stDim.Render("   (↑/↓ naviga • ↵ ascolta • Tab aggiungi • Esc chiudi)"), innerW, "…"))
+	case snap.NumberInputMode:
+		borderColor = colAmber
+		promptLines = append(promptLines, ansi.Truncate(" "+stAmberBold.Render("🔢 VAI A STAZIONE #: ")+stWhiteBold.Render(snap.NumberBuffer+cursor)+stDim.Render("   (Invio conferma • Esc annulla)"), innerW, "…"))
+	case snap.JumpInputMode:
+		borderColor = colCyan
+		promptLines = append(promptLines, ansi.Truncate(" "+stCyanBold.Render("🔤 SALTA A LETTERA: ")+stWhiteBold.Render(cursor)+stDim.Render("   (premi una lettera A-Z)"), innerW, "…"))
+	case snap.PendingDelete:
+		borderColor = colRose
+		promptLines = append(promptLines, ansi.Truncate(" "+stRoseBold.Render("⚠️  CONFERMA RIMOZIONE: ")+stWhite.Render("Premi ancora 'd' per eliminare, oppure Esc per annullare"), innerW, "…"))
+	}
+
+	allItems := []string{
+		kc("Spazio", "Play/Pausa"),
+		kc("x", "Stop"),
+		kc("n/N", "Succ/Prec"),
+		kc("+/-", "Vol"),
+		kc("m", "Muto"),
+		kc("/", "Cerca"),
+		kc("g", "Gruppi"),
+		kc("b", "Browser"),
+		kc("a/E", "Add/Mod"),
+		kc("o/O", "M3U/Audio"),
+		kc("*", "Pref"),
+		kc("f", "SoloPref"),
+		kc("d/u", "Del/Undo"),
+		kc("e", "EQ"),
+		kc("r", "Rec"),
+		kc("z", "Sleep"),
+		kc("C", "Check"),
+		kc("T", "Tema"),
+		kc("A", "Reconn"),
+		kc("h", "Storia"),
+		kc("?", "Aiuto"),
+		kc("q", "Esci"),
+	}
+
+	var wrapped []string
+	var cur strings.Builder
+	cur.WriteByte(' ')
+	curW := 1
+	for _, item := range allItems {
+		w := lipgloss.Width(item)
+		sep := ""
+		sepW := 0
+		if curW > 1 {
+			sep = "  "
+			sepW = 2
+		}
+		if curW+sepW+w > innerW && curW > 1 {
+			wrapped = append(wrapped, cur.String())
+			cur.Reset()
+			cur.WriteByte(' ')
+			cur.WriteString(item)
+			curW = 1 + w
+		} else {
+			cur.WriteString(sep)
+			cur.WriteString(item)
+			curW += sepW + w
+		}
+	}
+	if curW > 1 {
+		wrapped = append(wrapped, cur.String())
+	}
+
+	lines := make([]string, 0, len(promptLines)+len(wrapped))
+	lines = append(lines, promptLines...)
+	lines = append(lines, wrapped...)
+	return lines, borderColor
+}
+
+func (m Model) renderActionBar(snap player.Snapshot, lines []string, borderColor lipgloss.Color, boxHeight int) string {
+	maxContent := maxInt(1, boxHeight-2)
+	if len(lines) > maxContent {
+		lines = lines[:maxContent]
+	}
+	return renderTitledBox("", strings.Join(lines, "\n"), borderColor, m.width, boxHeight)
+}
+
+func (m Model) renderFooter() string {
+	var b strings.Builder
+	b.WriteString(stDim.Render("v" + models.Version + " "))
+	if m.width >= 100 {
+		b.WriteString(stDim.Render("© 2025 Andres Zanzani <azanzani@gmail.com> - GPL v3 • Mouse & Tastiera"))
+	} else {
+		b.WriteString(stDim.Render("GPL v3"))
+	}
+	return " " + b.String()
+}
+
+func (m Model) mainGeometry(snap player.Snapshot) (headerH, nowH, actionH, stationsH, footerH, leftW int, isSplit bool) {
+	headerH = 3
+	nowH = 5
+	footerH = 1
+	actionLines, _ := m.buildActionLines(snap)
+	actionH = len(actionLines) + 2
+	if m.height < 22 {
+		footerH = 0
+		if actionH > 4 {
+			actionH = 4
+		}
+	} else {
+		maxActionH := maxInt(4, m.height-(headerH+nowH+footerH+6))
+		if actionH > maxActionH {
+			actionH = maxActionH
+		}
+	}
+	stationsH = maxInt(3, m.height-(headerH+nowH+actionH+footerH))
+	isSplit = m.width >= 88 && m.height >= 22
+	if isSplit {
+		leftW = int(float64(m.width) * 0.58)
+	} else {
+		leftW = m.width
+	}
+	return
+}
+
+func (m Model) renderMain(snap player.Snapshot) string {
+	if m.width < 46 || m.height < 12 {
+		msg := fmt.Sprintf(
+			"Terminale troppo piccolo (%d×%d)\nRidimensiona almeno a 88×22 (consigliato %d×%d)\nPremi 'q' per uscire",
+			m.width, m.height, minPreferredCols, minPreferredRows,
+		)
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, msg)
+	}
+
+	_, _, actionH, bodyH, footerH, leftW, isSplit := m.mainGeometry(snap)
+	actionLines, actionBorder := m.buildActionLines(snap)
+
+	var body string
+	if isSplit {
+		rightW := m.width - leftW
+		leftPane := m.renderStations(snap, leftW, bodyH)
+		rightPane := m.renderInspectorAndFeed(snap, rightW, bodyH)
+		body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+	} else {
+		body = m.renderStations(snap, m.width, bodyH)
+	}
+
+	sections := []string{
+		m.renderHeader(snap),
+		m.renderNowPlaying(snap),
+		body,
+		m.renderActionBar(snap, actionLines, actionBorder, actionH),
+	}
+	if footerH > 0 {
+		sections = append(sections, m.renderFooter())
+	}
+	return strings.Join(sections, "\n")
+}
+
+func (m Model) renderSearch(snap player.Snapshot) string {
+	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	spinner := spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+	cursor := " "
+	if (time.Now().UnixMilli()/400)%2 == 0 {
+		cursor = "_"
+	}
+
+	var inputTitle, resTitle, resBody string
+	var inputBorder, resBorder lipgloss.Color
+
+	switch {
+	case snap.SearchLoading:
+		inputTitle = "🔍 RadioBrowser.info  " + stAmberBold.Render(spinner+" RICERCA IN CORSO...")
+		inputBorder = colAmber
+		resTitle = stAmberBold.Render(spinner + " Ricerca in corso...")
+		resBorder = colAmber
+		resBody = fmt.Sprintf("\n %s\n\n %s",
+			stAmberBold.Render(spinner+"  Interrogazione RadioBrowser.info..."),
+			stDim.Render(fmt.Sprintf(`Cerca: "%s"`, snap.SearchQuery)),
+		)
+	case len(snap.SearchResults) > 0:
+		inputTitle = "🔍 RadioBrowser.info  " + stEmeraldBold.Render(fmt.Sprintf("✅ %d stazioni trovate", len(snap.SearchResults)))
+		inputBorder = colEmerald
+		resTitle = stEmeraldBold.Render(fmt.Sprintf("Risultati (%d)", len(snap.SearchResults)))
+		resBorder = colEmerald
+	case snap.SearchError != "":
+		inputTitle = "🔍 RadioBrowser.info  " + stRoseBold.Render("❌ Errore di connessione")
+		inputBorder = colRose
+		resTitle = "Risultati"
+		resBorder = colRose
+		resBody = " " + stRoseBold.Render("❌  "+snap.SearchError) + "\n\n " +
+			stDim.Render("Controlla la connessione e riprova; la ricerca riparte digitando.")
+	case snap.LastSearchedQuery != "":
+		inputTitle = "🔍 RadioBrowser.info  " + stRoseBold.Render(fmt.Sprintf(`❌ Nessun risultato per "%s"`, snap.LastSearchedQuery))
+		inputBorder = colRose
+		resTitle = "Risultati"
+		resBorder = colRose
+		resBody = " " + stRoseBold.Render(fmt.Sprintf(`❌  Nessuna stazione trovata per "%s"`, snap.LastSearchedQuery)) + "\n\n " +
+			stDim.Render("Prova con termini diversi, oppure usa #tag (es. #jazz) o @paese (es. @Italy)")
+	default:
+		inputTitle = "🔍 RadioBrowser.info — sfoglia 40.000+ stazioni"
+		inputBorder = colViolet
+		resTitle = "Risultati"
+		resBorder = colViolet
+		resBody = " " + stDimItalic.Render("Digita il nome (oppure #tag es. #rock, o @paese es. @Italy)...")
+	}
+
+	resultsHeight := maxInt(5, m.height-9)
+	inputPanel := renderTitledBox(inputTitle, " "+stWhiteBold.Render(snap.SearchQuery+cursor), inputBorder, m.width, 3)
+
+	if len(snap.SearchResults) > 0 && !snap.SearchLoading {
+		existingURLs := make(map[string]bool, len(snap.Stations))
+		for _, s := range snap.Stations {
+			existingURLs[strings.TrimRight(s.URL, "/")] = true
+		}
+		nVisible := maxInt(3, resultsHeight-4)
+		start := maxInt(0, snap.SearchSelectedIdx-nVisible/2)
+		if start+nVisible > len(snap.SearchResults) {
+			start = maxInt(0, len(snap.SearchResults)-nVisible)
+		}
+		end := minInt(len(snap.SearchResults), start+nVisible)
+
+		innerW := maxInt(16, m.width-4)
+		nameW := maxInt(12, innerW-36)
+		var rows []string
+		rows = append(rows, ansi.Truncate(" "+stDim.Render(fmt.Sprintf("   %-*s  %-8s  %6s  %-6s  %8s", nameW, "Nome", "Paese", "kbps", "Codec", "★ Voti")), innerW, "…"))
+		for i := start; i < end; i++ {
+			s := snap.SearchResults[i]
+			marker := "  "
+			if i == snap.SearchSelectedIdx {
+				marker = "▸ "
+			}
+			already := existingURLs[strings.TrimRight(s.URL, "/")]
+			name := s.Name
+			if already {
+				name += " ✓"
+			}
+			name = truncateDisplay(name, nameW)
+			country := truncateDisplay(s.Metadata["rb-country"], 7)
+			bitrate := s.Metadata["rb-bitrate"]
+			if bitrate == "" {
+				bitrate = "0"
+			}
+			codec := truncateDisplay(s.Metadata["rb-codec"], 6)
+			votes := s.Metadata["rb-votes"]
+			if votes == "" {
+				votes = "0"
+			}
+			line := ansi.Truncate(fmt.Sprintf(" %s %-*s  %-8s  %6s  %-6s  %8s", marker, nameW, name, country, bitrate, codec, votes), innerW, "…")
+			if i == snap.SearchSelectedIdx {
+				rows = append(rows, stSelectRow.Render(line))
+			} else if already {
+				rows = append(rows, stDim.Render(line))
+			} else {
+				rows = append(rows, line)
+			}
+		}
+		if len(snap.SearchResults) > nVisible {
+			resTitle += "  " + stDim.Render(fmt.Sprintf("[%d–%d]", start+1, end))
+		}
+		if snap.SearchLoadingMore {
+			resTitle += "  " + stAmber.Render("caricamento...")
+		}
+		resBody = strings.Join(rows, "\n")
+	}
+
+	previewHint := stCyanBold.Render("p") + " Ascolta anteprima"
+	if snap.State.IsPlaying {
+		previewHint = stCyanBold.Render("p") + " Ferma anteprima"
+	}
+	tabHint := ""
+	if snap.SearchHasMore || snap.SearchLoadingMore {
+		tabHint = stCyanBold.Render("Tab") + " Altri 20  "
+	}
+	ctrl := ansi.Truncate(" "+stCyanBold.Render("↑/↓")+" Naviga  "+
+		stCyanBold.Render("F1/F2/F3")+" Voti/Click/Trend  "+
+		tabHint+
+		stCyanBold.Render("↵")+" Aggiungi  "+
+		previewHint+"  "+
+		stCyanBold.Render("Esc")+" Torna", maxInt(16, m.width-4), "…")
+
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		inputPanel,
+		renderTitledBox(resTitle, resBody, resBorder, m.width, resultsHeight),
+		renderTitledBox("🎮 Comandi ricerca", ctrl, colBorder, m.width, 3),
+	}, "\n")
+}
+
+func (m Model) renderGroups(snap player.Snapshot) string {
+	counts := make(map[string]int)
+	for _, st := range snap.Stations {
+		counts[st.Group()]++
+	}
+	total := len(snap.Stations)
+	choices := make([]*string, 0, 1+len(snap.AvailableGroups))
+	choices = append(choices, nil)
+	for i := range snap.AvailableGroups {
+		g := snap.AvailableGroups[i]
+		choices = append(choices, &g)
+	}
+
+	bodyH := maxInt(5, m.height-4)
+	nVisible := maxInt(1, bodyH-2)
+	start := maxInt(0, snap.GroupOverlayIdx-nVisible/2)
+	if start+nVisible > len(choices) {
+		start = maxInt(0, len(choices)-nVisible)
+	}
+	end := minInt(len(choices), start+nVisible)
+
+	innerW := maxInt(16, m.width-4)
+	labelW := maxInt(12, innerW-18)
+	var rows []string
+	for i := start; i < end; i++ {
+		grp := choices[i]
+		marker := "  "
+		if i == snap.GroupOverlayIdx {
+			marker = "▸ "
+		}
+		label := "Tutti i gruppi"
+		count := total
+		if grp != nil {
+			label = *grp
+			count = counts[*grp]
+		}
+		line := fmt.Sprintf(" %s %-*s  %5d stazioni", marker, labelW, truncateDisplay(label, labelW), count)
+		line = ansi.Truncate(line, innerW, "…")
+		if i == snap.GroupOverlayIdx {
+			rows = append(rows, stSelectRow.Render(line))
+		} else {
+			rows = append(rows, stCyan.Render(line))
+		}
+	}
+
+	title := stVioletBold.Render("📋 Gruppi") + "  " + stDim.Render("(↑/↓, Click, Invio, Esc)")
+	if len(choices) > nVisible {
+		title += "  " + stDim.Render(fmt.Sprintf("[%d–%d di %d]", start+1, end, len(choices)))
+	}
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(title, strings.Join(rows, "\n"), colViolet, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+func (m Model) renderHistory(snap player.Snapshot) string {
+	bodyH := maxInt(5, m.height-4)
+	nVisible := maxInt(1, bodyH-3)
+	entries := snap.HistoryEntries
+
+	start := maxInt(0, snap.HistorySelectedIdx-nVisible/2)
+	if start+nVisible > len(entries) {
+		start = maxInt(0, len(entries)-nVisible)
+	}
+	end := minInt(len(entries), start+nVisible)
+
+	innerW := maxInt(24, m.width-4)
+	avail := maxInt(15, innerW-19)
+	artistW := maxInt(6, avail*28/100)
+	songW := maxInt(8, avail*44/100)
+	stationW := maxInt(6, avail-artistW-songW)
+
+	var rows []string
+	rows = append(rows, ansi.Truncate(" "+stDim.Render(fmt.Sprintf("  %3s  %-*s  %-*s  %-*s  %5s", "#", artistW, "Artista", songW, "Brano", stationW, "Stazione", "Orario")), innerW, "…"))
+	if len(entries) == 0 {
+		rows = append(rows, "    "+stDimItalic.Render("Nessun brano corrispondente"))
+	} else {
+		for i := start; i < end; i++ {
+			e := entries[i]
+			orario := ""
+			if len(e.Timestamp) >= 16 {
+				orario = e.Timestamp[11:16]
+			}
+			marker := "  "
+			if i == snap.HistorySelectedIdx {
+				marker = "▸ "
+			}
+			if i == snap.HistorySelectedIdx {
+				plain := fmt.Sprintf(" %s%3d  %-*s  %-*s  %-*s  %5s",
+					marker, i+1,
+					artistW, truncateDisplay(e.Artist, artistW),
+					songW, truncateDisplay(e.Song, songW),
+					stationW, truncateDisplay(e.Station, stationW),
+					orario,
+				)
+				rows = append(rows, stSelectRow.Render(ansi.Truncate(plain, innerW, "…")))
+			} else {
+				row := fmt.Sprintf(" %s%3d  %s  %s  %s  %s",
+					marker, i+1,
+					stCyan.Render(padRightTo(truncateDisplay(e.Artist, artistW), artistW)),
+					stWhite.Render(padRightTo(truncateDisplay(e.Song, songW), songW)),
+					stEmerald.Render(padRightTo(truncateDisplay(e.Station, stationW), stationW)),
+					stDim.Render(orario),
+				)
+				rows = append(rows, ansi.Truncate(row, innerW, "…"))
+			}
+		}
+	}
+
+	title := stVioletBold.Render("📜 Cronologia brani")
+	if snap.HistorySearchMode {
+		title += "  " + stAmberBold.Render("/"+snap.HistorySearchQuery+"_")
+	} else {
+		title += "  " + stDim.Render("(↑/↓, / filtra, ↵ sintonizza stazione, Esc chiudi)")
+	}
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(title, strings.Join(rows, "\n"), colViolet, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+func (m Model) renderHelp(snap player.Snapshot) string {
+	helpRows := [][4]string{
+		{"↑/↓ / Wheel", "Seleziona stazione", "p / Spazio / ↵", "Play/Pausa (o Click)"},
+		{"n / N", "Stazione succ/prec", "x", "Stop"},
+		{"Shift+↑/↓", "Riordina stazione", "a / E", "Aggiungi / Modifica"},
+		{"o / O", "Cambia M3U / Output audio", "C", "Verifica stato stream"},
+		{"1-9 + ↵", "Vai a stazione numero", "g / G", "Scegli / Cicla gruppo"},
+		{"*", "Aggiungi/rimuovi preferito", "f", "Solo preferiti"},
+		{"d / u", "Rimuovi / annulla", "/", "Cerca nel M3U"},
+		{"+ / -", "Volume ± 5%", "m", "Muto/Riattiva"},
+		{"e / T", "Preset EQ / Tema colori", "r", "Registra stream (+ .cue)"},
+		{"z / A", "Sleep timer / Auto-Reconn", "t / l", "Notifiche / Logging"},
+		{"b", "RadioBrowser (F1/F2/F3)", "h / s", "Cronologia (↵ sintonizza) / Esporta"},
+		{"PgUp/PgDn", "Salta 5 stazioni", "Home/End", "Prima/ultima"},
+		{"j + a-z", "Salta per iniziale", "Esc", "Rimuovi filtri / Chiudi"},
+		{"?", "Questo aiuto", "q", "Esci"},
+	}
+
+	bodyH := maxInt(5, m.height-4)
+	maxRows := maxInt(1, bodyH-3)
+	if len(helpRows) > maxRows {
+		helpRows = helpRows[:maxRows]
+	}
+
+	innerW := maxInt(20, m.width-4)
+	var lines []string
+	lines = append(lines, ansi.Truncate(" "+stDim.Render(padRightTo("Tasto", 15)+" "+padRightTo("Azione", 27)+"  "+padRightTo("Tasto", 15)+" "+"Azione"), innerW, "…"))
+	for _, r := range helpRows {
+		rowLine := " " + stCyanBold.Render(padRightTo(r[0], 15)) + " " + padRightTo(r[1], 27) + "  " + stCyanBold.Render(padRightTo(r[2], 15)) + " " + r[3]
+		lines = append(lines, ansi.Truncate(rowLine, innerW, "…"))
+	}
+
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(stAmberBold.Render("💡 Aiuto & Scorciatoie")+"  "+stDim.Render("(Esc o ? per chiudere)"), strings.Join(lines, "\n"), colAmber, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func padRightTo(s string, target int) string {
+	w := lipgloss.Width(s)
+	if w >= target {
+		return s
+	}
+	return s + strings.Repeat(" ", target-w)
+}
+
+func truncateDisplay(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return string(r[:maxRunes])
+	}
+	return string(r[:maxRunes-1]) + "…"
+}
