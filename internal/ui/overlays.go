@@ -21,6 +21,7 @@ func applyTheme(theme string) {
 		return
 	}
 	currentAppliedTheme = theme
+	resetMemo()
 
 	switch theme {
 	case "nord":

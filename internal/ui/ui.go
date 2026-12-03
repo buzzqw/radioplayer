@@ -700,6 +700,13 @@ var (
 )
 
 func renderTitledBox(title, body string, borderColor lipgloss.Color, width, height int) string {
+	key := fmt.Sprintf("box|%s|%s|%d|%d|%s", title, string(borderColor), width, height, body)
+	return memoize(key, func() string {
+		return renderTitledBoxUncached(title, body, borderColor, width, height)
+	})
+}
+
+func renderTitledBoxUncached(title, body string, borderColor lipgloss.Color, width, height int) string {
 	innerW := maxInt(10, width-2)
 	bodyLines := strings.Split(body, "\n")
 	for i := range bodyLines {
@@ -710,15 +717,22 @@ func renderTitledBox(title, body string, borderColor lipgloss.Color, width, heig
 	if height > 2 && len(bodyLines) > height-2 {
 		bodyLines = bodyLines[:height-2]
 	}
+	// Riempimento manuale invece di lipgloss .Width()/.Height(): quelli passano
+	// da cellbuf.Wrap, che a pool vuoto alloca un parser con buffer da 4 MB.
+	for i := range bodyLines {
+		bodyLines[i] = padRightTo(bodyLines[i], innerW)
+	}
+	if height > 2 {
+		blank := strings.Repeat(" ", innerW)
+		for len(bodyLines) < height-2 {
+			bodyLines = append(bodyLines, blank)
+		}
+	}
 	body = strings.Join(bodyLines, "\n")
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(borderColor).
-		Width(innerW)
-	if height > 2 {
-		box = box.Height(height - 2)
-	}
+		BorderForeground(borderColor)
 	rendered := box.Render(body)
 	if title == "" {
 		return rendered
@@ -1085,11 +1099,12 @@ func (m Model) renderStations(snap player.Snapshot, boxWidth, boxHeight int) str
 		lineNum := 0
 		appendRow := func(text string) {
 			if showScroll {
-				bar := stDim.Render("│")
+				bar := memoize("bar|dim", func() string { return stDim.Render("│") })
 				if lineNum >= thumbStart && lineNum < thumbEnd {
-					bar = stCyan.Render("█")
+					bar = memoize("bar|thumb", func() string { return stCyan.Render("█") })
 				}
-				lines = append(lines, padRightTo(text, contentW)+" "+bar)
+				padded := memoize(fmt.Sprintf("pad|%d|%s", contentW, text), func() string { return padRightTo(text, contentW) })
+				lines = append(lines, padded+" "+bar)
 			} else {
 				lines = append(lines, text)
 			}
@@ -1098,9 +1113,12 @@ func (m Model) renderStations(snap player.Snapshot, boxWidth, boxHeight int) str
 
 		for _, row := range rows {
 			if row.newGroup {
-				grp := truncateDisplay(row.entry.Station.Group(), maxInt(6, contentW-10))
-				dashCount := maxInt(2, contentW-lipgloss.Width(grp)-8)
-				hdr := "   " + stVioletBold.Render("── "+grp+" ") + stDim.Render(strings.Repeat("─", dashCount))
+				groupName := row.entry.Station.Group()
+				hdr := memoize(fmt.Sprintf("grp|%d|%s", contentW, groupName), func() string {
+					grp := truncateDisplay(groupName, maxInt(6, contentW-10))
+					dashCount := maxInt(2, contentW-lipgloss.Width(grp)-8)
+					return "   " + stVioletBold.Render("── "+grp+" ") + stDim.Render(strings.Repeat("─", dashCount))
+				})
 				appendRow(hdr)
 			}
 
@@ -1139,45 +1157,50 @@ func (m Model) renderStations(snap player.Snapshot, boxWidth, boxHeight int) str
 			}
 			dispName := truncateDisplay(st.Name, maxInt(8, nameBudget-2))
 
-			var rowStr string
-			if isSelected && !(snap.LocalSearchMode && snap.InlineSelectedIdx >= 0) {
-				plain := fmt.Sprintf(" %s%s %s%s %s %s", marker, playIcon, favStar, healthChar, numStr, dispName)
-				rowStr = stSelectRow.Render(padRightTo(plain, contentW))
-			} else {
-				starStyled := " "
-				if favStar == "★" {
-					starStyled = stAmberBold.Render("★")
-				}
-				healthStyled := " "
-				switch snap.HealthStatus[st.URL] {
-				case "ok":
-					healthStyled = stEmerald.Render("●")
-				case "err":
-					healthStyled = stRose.Render("×")
-				case "checking":
-					healthStyled = stAmber.Render("◐")
-				}
-				playStyled := " "
-				if isPlaying {
-					if snap.State.IsPaused {
-						playStyled = stAmberBold.Render("⏸")
-					} else {
-						playStyled = stEmeraldBold.Render("▶")
+			useSel := isSelected && !(snap.LocalSearchMode && snap.InlineSelectedIdx >= 0)
+			rowKey := fmt.Sprintf("row|%v|%s|%s|%s|%s|%s|%s|%d|%s|%v", useSel, marker, playIcon, favStar, healthChar, numStr, dispName, contentW, query, isPlaying)
+			rowStr := memoize(rowKey, func() string {
+				var rowStr string
+				if useSel {
+					plain := fmt.Sprintf(" %s%s %s%s %s %s", marker, playIcon, favStar, healthChar, numStr, dispName)
+					rowStr = stSelectRow.Render(padRightTo(plain, contentW))
+				} else {
+					starStyled := " "
+					if favStar == "★" {
+						starStyled = stAmberBold.Render("★")
 					}
-				}
-				namePart := stWhite.Render(dispName)
-				if isPlaying {
-					namePart = stEmeraldBold.Render(dispName)
-				} else if query != "" {
-					if idx := strings.Index(strings.ToLower(dispName), query); idx >= 0 {
-						before := dispName[:idx]
-						match := dispName[idx : idx+len(query)]
-						after := dispName[idx+len(query):]
-						namePart = stWhite.Render(before) + stAmberBold.Render(match) + stWhite.Render(after)
+					healthStyled := " "
+					switch snap.HealthStatus[st.URL] {
+					case "ok":
+						healthStyled = stEmerald.Render("●")
+					case "err":
+						healthStyled = stRose.Render("×")
+					case "checking":
+						healthStyled = stAmber.Render("◐")
 					}
+					playStyled := " "
+					if isPlaying {
+						if snap.State.IsPaused {
+							playStyled = stAmberBold.Render("⏸")
+						} else {
+							playStyled = stEmeraldBold.Render("▶")
+						}
+					}
+					namePart := stWhite.Render(dispName)
+					if isPlaying {
+						namePart = stEmeraldBold.Render(dispName)
+					} else if query != "" {
+						if idx := strings.Index(strings.ToLower(dispName), query); idx >= 0 {
+							before := dispName[:idx]
+							match := dispName[idx : idx+len(query)]
+							after := dispName[idx+len(query):]
+							namePart = stWhite.Render(before) + stAmberBold.Render(match) + stWhite.Render(after)
+						}
+					}
+					rowStr = " " + marker + playStyled + " " + starStyled + healthStyled + " " + stDim.Render(numStr) + " " + namePart
 				}
-				rowStr = " " + marker + playStyled + " " + starStyled + healthStyled + " " + stDim.Render(numStr) + " " + namePart
-			}
+				return rowStr
+			})
 			appendRow(rowStr)
 		}
 	}
@@ -1427,13 +1450,6 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 		cursor = "_"
 	}
 
-	kc := func(k, label string) string {
-		if snap.Color {
-			return stKeyCap.Render(k) + " " + stMuted.Render(label)
-		}
-		return "[" + k + "] " + label
-	}
-
 	innerW := maxInt(10, m.width-4)
 	var promptLines []string
 	borderColor := colBorder
@@ -1453,58 +1469,9 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 		promptLines = append(promptLines, ansi.Truncate(" "+stRoseBold.Render("⚠️  CONFERMA RIMOZIONE: ")+stWhite.Render("Premi ancora 'd' per eliminare, oppure Esc per annullare"), innerW, "…"))
 	}
 
-	allItems := []string{
-		kc("Spazio", "Play/Pausa"),
-		kc("x", "Stop"),
-		kc("n/N", "Succ/Prec"),
-		kc("+/-", "Vol"),
-		kc("m", "Muto"),
-		kc("/", "Cerca"),
-		kc("g", "Gruppi"),
-		kc("b", "Browser"),
-		kc("a/E", "Add/Mod"),
-		kc("o/O", "M3U/Audio"),
-		kc("*", "Pref"),
-		kc("f", "SoloPref"),
-		kc("d/u", "Del/Undo"),
-		kc("e", "EQ"),
-		kc("r", "Rec"),
-		kc("z", "Sleep"),
-		kc("C", "Check"),
-		kc("T", "Tema"),
-		kc("A", "Reconn"),
-		kc("h", "Storia"),
-		kc("?", "Aiuto"),
-		kc("q", "Esci"),
-	}
-
-	var wrapped []string
-	var cur strings.Builder
-	cur.WriteByte(' ')
-	curW := 1
-	for _, item := range allItems {
-		w := lipgloss.Width(item)
-		sep := ""
-		sepW := 0
-		if curW > 1 {
-			sep = "  "
-			sepW = 2
-		}
-		if curW+sepW+w > innerW && curW > 1 {
-			wrapped = append(wrapped, cur.String())
-			cur.Reset()
-			cur.WriteByte(' ')
-			cur.WriteString(item)
-			curW = 1 + w
-		} else {
-			cur.WriteString(sep)
-			cur.WriteString(item)
-			curW += sepW + w
-		}
-	}
-	if curW > 1 {
-		wrapped = append(wrapped, cur.String())
-	}
+	wrapped := strings.Split(memoize(fmt.Sprintf("act|%v|%d", snap.Color, innerW), func() string {
+		return strings.Join(wrapActionItems(actionItems(snap.Color), innerW), "\n")
+	}), "\n")
 
 	lines := make([]string, 0, len(promptLines)+len(wrapped))
 	lines = append(lines, promptLines...)
@@ -1915,4 +1882,72 @@ func truncateDisplay(s string, maxRunes int) string {
 		return string(r[:maxRunes])
 	}
 	return string(r[:maxRunes-1]) + "…"
+}
+
+// wrapActionItems dispone i suggerimenti dei tasti su più righe entro innerW.
+func wrapActionItems(allItems []string, innerW int) []string {
+	var wrapped []string
+	var cur strings.Builder
+	cur.WriteByte(' ')
+	curW := 1
+	for _, item := range allItems {
+		w := lipgloss.Width(item)
+		sep := ""
+		sepW := 0
+		if curW > 1 {
+			sep = "  "
+			sepW = 2
+		}
+		if curW+sepW+w > innerW && curW > 1 {
+			wrapped = append(wrapped, cur.String())
+			cur.Reset()
+			cur.WriteByte(' ')
+			cur.WriteString(item)
+			curW = 1 + w
+		} else {
+			cur.WriteString(sep)
+			cur.WriteString(item)
+			curW += sepW + w
+		}
+	}
+	if curW > 1 {
+		wrapped = append(wrapped, cur.String())
+	}
+
+	return wrapped
+}
+
+// actionItems elenca i suggerimenti dei tasti (statici, dipendono solo dal colore).
+func actionItems(color bool) []string {
+	kc := func(k, label string) string {
+		if color {
+			return stKeyCap.Render(k) + " " + stMuted.Render(label)
+		}
+		return "[" + k + "] " + label
+	}
+
+	return []string{
+		kc("Spazio", "Play/Pausa"),
+		kc("x", "Stop"),
+		kc("n/N", "Succ/Prec"),
+		kc("+/-", "Vol"),
+		kc("m", "Muto"),
+		kc("/", "Cerca"),
+		kc("g", "Gruppi"),
+		kc("b", "Browser"),
+		kc("a/E", "Add/Mod"),
+		kc("o/O", "M3U/Audio"),
+		kc("*", "Pref"),
+		kc("f", "SoloPref"),
+		kc("d/u", "Del/Undo"),
+		kc("e", "EQ"),
+		kc("r", "Rec"),
+		kc("z", "Sleep"),
+		kc("C", "Check"),
+		kc("T", "Tema"),
+		kc("A", "Reconn"),
+		kc("h", "Storia"),
+		kc("?", "Aiuto"),
+		kc("q", "Esci"),
+	}
 }
