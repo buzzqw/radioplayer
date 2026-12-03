@@ -242,6 +242,23 @@ Ricerca globale su 40.000+ stazioni direttamente dal terminale:
 
 ---
 
+## 📊 Risorse utilizzate
+
+Misurate in riproduzione di uno stream MP3 (127 kbps) per 60 secondi, con la TUI aperta e `--ao null`, su AMD Ryzen 7 5800H (16 thread), Linux, mpv installato dal sistema:
+
+| | CPU (60 s) | RAM (RSS) |
+| :--- | :--- | :--- |
+| `radioplayer` (TUI + controllo) | ~4% di un core | 30–53 MB (picco 53 MB) |
+| `mpv` (decodifica e rete) | ~2% di un core | ~100 MB |
+| **Totale** | **~6% di un core (≈0,4% dell'intera CPU)** | **~150 MB** |
+
+- Il binario pesa circa 12 MB, senza dipendenze di runtime oltre a mpv.
+- Il load average della macchina durante il test è rimasto sotto 1,1.
+- La RAM di `radioplayer` oscilla perché è gestita dal garbage collector di Go; quella di mpv cresce lentamente con la cache dello stream.
+- I valori dipendono da stream, driver audio e dimensione del terminale: sono indicativi, non un benchmark.
+
+---
+
 ## 🚀 Avvio rapido
 
 ```bash
