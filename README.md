@@ -281,6 +281,14 @@ Se mpv non viene trovato (per esempio hai scaricato solo `radioplayer.exe`), all
 
 Il player cerca mpv, in ordine: `RADIOPLAYER_MPV`, la cartella di `radioplayer` (anche in una sottocartella `mpv/`), la cartella `mpv` nella configurazione (quella del download automatico), il `PATH`. La registrazione con `ffmpeg` resta opzionale e richiede ffmpeg nel `PATH`; senza, si usa `stream-record` di mpv.
 
+### Collegamento nel menu
+
+Al primo avvio, se non esiste già un collegamento, il programma offre di crearlo nel menu Start (Windows) o nel menu delle applicazioni (Linux/FreeBSD, file `~/.local/share/applications/radioplayer.desktop`). Se rifiuti, ti chiede se vuoi che te lo riproponga al prossimo avvio; se rispondi di no, non lo chiede più. Per crearlo in qualsiasi momento:
+
+```bash
+radioplayer --install-shortcut
+```
+
 ### Compilazione
 
 Richiede Go (versione in `go.mod`).
@@ -306,6 +314,7 @@ radioplayer mie_radio.m3u          # file specifico
 radioplayer                        # auto-rileva i .m3u nella cartella corrente
 radioplayer --last                 # riprende l'ultima playlist usata
 radioplayer --choose               # mostra sempre la scelta della playlist
+radioplayer --install-shortcut     # crea il collegamento nel menu ed esce
 radioplayer --list stations.m3u    # solo elenco stazioni
 radioplayer --version
 radioplayer --help

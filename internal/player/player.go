@@ -501,6 +501,8 @@ func (p *RadioPlayer) SaveUserConfig() {
 		GroupFilter:    groupPtr,
 		EqPresetIdx:    p.EqPresetIdx,
 		Theme:          p.Theme,
+		// Not owned by the player: keep whatever the CLI stored.
+		ShortcutPrompt: config.LoadConfig().ShortcutPrompt,
 	}
 	p.mu.RUnlock()
 

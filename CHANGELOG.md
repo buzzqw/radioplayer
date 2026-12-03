@@ -1,13 +1,53 @@
 # Changelog
 
-## Non rilasciato
+## 4.0.3 — 2026-12-03
+
+Prima release della versione Go. Riassume anche le modifiche delle versioni
+intermedie 4.0.0–4.0.2, che non sono state pubblicate.
 
 ### Migrazione a Go
 
 - Il progetto è stato riscritto in Go (singolo binario statico, TUI Bubble Tea).
   L'ultima versione Python (3.1.0) resta consultabile sul branch
-  `archive/python` e sul tag `v3.1.0-python`. Le voci seguenti e quelle
-  precedenti si riferiscono alla versione Python.
+  `archive/python` e sul tag `v3.1.0-python`.
+- README riscritto per Go e screenshot sostituiti con catture reali della TUI;
+  tabelle dei comandi allineate alla schermata di aiuto.
+
+### Build e release
+
+- La versione mostrata da `--version` e nella UI deriva dal tag git (iniettata
+  con `-ldflags`); senza tag vale `dev`. `make version` la stampa.
+- Hook `.githooks/post-commit` (attivato con `make hooks`): ogni commit riceve
+  un tag annotato `vX.Y.Z` (patch +1).
+- Workflow `Release`: a ogni push di un tag `vX.Y.Z` esegue i test, compila
+  tutte le piattaforme e pubblica la release con i binari e `SHA256SUMS`.
+
+### Windows
+
+- Lo zip di release `radioplayer-windows-amd64.zip` include `mpv.exe`
+  (`make package-windows`; build pinnata di mpv con verifica SHA-256 e note di
+  licenza in `THIRD-PARTY-WINDOWS.txt`).
+- Ricerca di mpv: `RADIOPLAYER_MPV`, cartella dell'eseguibile (anche `mpv/`),
+  cartella `mpv` della configurazione, `PATH`.
+- Se mpv non viene trovato, all'avvio il programma propone di scaricarlo
+  (~34 MB, verifica SHA-256, installazione in `%APPDATA%\radioplayer\mpv`).
+
+### Collegamento nel menu
+
+- All'avvio, se non esiste già, il programma offre di creare il collegamento
+  nel menu Start (Windows) o delle applicazioni (Linux/FreeBSD, file
+  `.desktop` con icona). Se rifiuti, ti chiede se vuoi essere interpellato di
+  nuovo al prossimo avvio; se rispondi no, non lo chiede più.
+- Nuova opzione `--install-shortcut` per creare il collegamento in qualsiasi
+  momento.
+
+### Privacy
+
+- RadioBrowser: lo User-Agent non contiene più l'indirizzo email dell'autore.
+
+## Versione Python (non rilasciato prima della migrazione)
+
+Le voci seguenti e quelle precedenti si riferiscono alla versione Python.
 
 ### Correzioni
 

@@ -43,6 +43,16 @@ func makeIconBytes(playing, muted bool) []byte {
 }
 
 func buildIconBytes(playing, muted bool) []byte {
+	return buildIcon(playing, muted, "")
+}
+
+// AppIconPNG returns the application icon as a 64x64 PNG.
+func AppIconPNG() []byte { return buildIcon(false, false, "png") }
+
+// AppIconICO returns the application icon as a Windows .ico file.
+func AppIconICO() []byte { return buildIcon(false, false, "ico") }
+
+func buildIcon(playing, muted bool, forceFormat string) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, iconSize, iconSize))
 
 	var bg color.NRGBA
@@ -72,6 +82,12 @@ func buildIconBytes(playing, muted bool) []byte {
 	var pngBuf bytes.Buffer
 	_ = png.Encode(&pngBuf, img)
 	pngBytes := pngBuf.Bytes()
+	if forceFormat != "" {
+		if forceFormat == "ico" {
+			return wrapPNGAsICO(pngBytes, iconSize, iconSize)
+		}
+		return pngBytes
+	}
 
 	if runtime.GOOS == "windows" {
 		return wrapPNGAsICO(pngBytes, iconSize, iconSize)

@@ -23,7 +23,13 @@ type Config struct {
 	EqPresetIdx    int      `json:"eq_preset_idx"`
 	AutoReconnect  bool     `json:"auto_reconnect"`
 	Theme          string   `json:"theme"`
+	// ShortcutPrompt is "" (ask at startup if no menu shortcut exists) or
+	// "never" (the user declined for good).
+	ShortcutPrompt string `json:"shortcut_prompt"`
 }
+
+// ShortcutNever is the ShortcutPrompt value meaning "do not offer shortcuts again".
+const ShortcutNever = "never"
 
 // DefaultConfig returns a Config initialized with default values.
 func DefaultConfig() Config {
@@ -156,6 +162,10 @@ func SanitizeConfig(raw map[string]any) Config {
 		eq = 0
 	}
 	cfg.EqPresetIdx = eq
+
+	if s, ok := raw["shortcut_prompt"].(string); ok && s == ShortcutNever {
+		cfg.ShortcutPrompt = ShortcutNever
+	}
 
 	if t, ok := raw["theme"].(string); ok {
 		switch strings.ToLower(strings.TrimSpace(t)) {

@@ -23,17 +23,18 @@ import (
 )
 
 type cliOptions struct {
-	fileArg   string
-	version   bool
-	noTray    bool
-	noColor   bool
-	volume    *int
-	ao        string
-	list      bool
-	choose    bool
-	last      bool
-	debug     bool
-	strictTLS bool
+	fileArg         string
+	version         bool
+	installShortcut bool
+	noTray          bool
+	noColor         bool
+	volume          *int
+	ao              string
+	list            bool
+	choose          bool
+	last            bool
+	debug           bool
+	strictTLS       bool
 }
 
 var (
@@ -76,6 +77,7 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 	volSet := false
 
 	fs.BoolVar(&opts.version, "version", false, "mostra la versione ed esce")
+	fs.BoolVar(&opts.installShortcut, "install-shortcut", false, "crea il collegamento nel menu delle applicazioni ed esce")
 	fs.BoolVar(&opts.noTray, "no-tray", false, "disabilita l'icona nel system tray")
 	fs.BoolVar(&opts.noColor, "no-color", false, "disabilita i colori (anche NO_COLOR)")
 	fs.Func("volume", "volume iniziale (0-100)", func(s string) error {
@@ -103,6 +105,7 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 		_, _ = fmt.Fprintf(out, "Uso: radioplayer [opzioni] [file.m3u]\n\n")
 		_, _ = fmt.Fprintf(out, "Radio Player M3U - lettore radio da terminale\n\nOpzioni:\n")
 		_, _ = fmt.Fprintf(out, "  --version        mostra la versione ed esce\n")
+		_, _ = fmt.Fprintf(out, "  --install-shortcut  crea il collegamento nel menu delle applicazioni ed esce\n")
 		_, _ = fmt.Fprintf(out, "  --no-tray        disabilita l'icona nel system tray\n")
 		_, _ = fmt.Fprintf(out, "  --no-color       disabilita i colori (anche NO_COLOR)\n")
 		_, _ = fmt.Fprintf(out, "  --volume 0-100   volume iniziale\n")
@@ -259,6 +262,17 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		return 0
 	}
 
+	if opts.installShortcut {
+		if !shortcutSupportedFn() {
+			_, _ = fmt.Fprintln(out, "❌ Collegamenti nel menu non supportati su questa piattaforma")
+			return 1
+		}
+		if !createShortcut(out) {
+			return 1
+		}
+		return 0
+	}
+
 	noColor := opts.noColor || os.Getenv("NO_COLOR") != ""
 
 	_, _ = fmt.Fprintln(out, strings.Repeat("=", 70))
@@ -282,6 +296,7 @@ func run(args []string, in io.Reader, out io.Writer) int {
 	}
 
 	ensureMPV(runtime.GOOS, true, in, out)
+	ensureShortcut(true, in, out)
 
 	rp, err := player.New(player.Options{
 		AudioDevice:   opts.ao,
