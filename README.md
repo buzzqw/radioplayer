@@ -1,5 +1,6 @@
 # 🎵 Radio Player M3U
 
+[![Release](https://img.shields.io/github/v/release/buzzqw/radioplayer?label=release)](https://github.com/buzzqw/radioplayer/releases/latest)
 ![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL%20v3-green)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20FreeBSD-lightgrey)
@@ -7,6 +8,8 @@
 Lettore di stazioni radio da terminale, scritto in **Go**: un singolo binario statico, con interfaccia TUI colorata basata su [Bubble Tea](https://github.com/charmbracelet/bubbletea), metadati in tempo reale, registrazione stream e ricerca integrata su [RadioBrowser.info](https://www.radio-browser.info).
 
 > **Nota:** il progetto è stato riscritto in Go. L'ultima versione Python (3.1.0) è conservata sul branch [`archive/python`](https://github.com/buzzqw/radioplayer/tree/archive/python) e sul tag [`v3.1.0-python`](https://github.com/buzzqw/radioplayer/releases/tag/v3.1.0-python); non riceve più aggiornamenti.
+
+📦 **[Scarica l'ultima versione](https://github.com/buzzqw/radioplayer/releases/latest)** (binari Linux, Windows e FreeBSD con `SHA256SUMS`) · [Tutte le release](https://github.com/buzzqw/radioplayer/releases) · [Changelog](CHANGELOG.md)
 
 ---
 
