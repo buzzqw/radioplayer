@@ -538,6 +538,8 @@ make hooks      # core.hooksPath=.githooks e push.followTags=true
 make version    # versione corrente derivata da git describe
 ```
 
+Dopo ogni commit l'hook ricompila anche `dist/radioplayer-linux-amd64` (salta con `RADIOPLAYER_NO_BUILD=1`).
+
 Con `git push` i tag partono insieme ai commit e il workflow `Release` pubblica su GitHub una release con i binari e `SHA256SUMS`. La versione mostrata da `--version` viene iniettata in fase di build dal tag. Per saltare il tag di un singolo commit usa `git -c core.hooksPath=/dev/null commit ...`.
 
 ---

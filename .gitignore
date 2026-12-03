@@ -4,3 +4,4 @@ build/
 dist/
 *.pyc
 .pytest_cache/
+dist-build.log

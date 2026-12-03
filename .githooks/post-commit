@@ -1,5 +1,7 @@
 #!/bin/sh
-# Dopo ogni commit crea un tag annotato con la versione successiva (patch +1).
+# Dopo ogni commit crea un tag annotato con la versione successiva (patch +1)
+# e ricompila il binario Linux (dist/radioplayer-linux-amd64), così hai sempre
+# la versione aggiornata. Per saltare la build: RADIOPLAYER_NO_BUILD=1 git commit ...
 # Il push dei tag (push.followTags) fa partire il workflow "Release" su GitHub.
 # Attivazione: make hooks
 
@@ -25,3 +27,14 @@ else
 fi
 
 git tag -a "$next" -m "Release $next" && echo "post-commit: creato tag $next"
+
+# Build Linux aggiornata (con la versione del tag appena creato).
+if [ -z "$RADIOPLAYER_NO_BUILD" ] && command -v make >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
+	root=$(git rev-parse --show-toplevel)
+	if make -C "$root" build-linux >/dev/null 2>"$root/dist-build.log"; then
+		rm -f "$root/dist-build.log"
+		echo "post-commit: build aggiornata -> dist/radioplayer-linux-amd64 ($next)"
+	else
+		echo "post-commit: build FALLITA, vedi dist-build.log" >&2
+	fi
+fi

@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.8 — 2026-12-03
+
+### Build
+
+- L'hook `post-commit` ricompila anche il binario Linux
+  (`dist/radioplayer-linux-amd64`) dopo aver creato il tag, così il binario
+  locale è sempre aggiornato. `RADIOPLAYER_NO_BUILD=1` salta la build; un
+  eventuale errore finisce in `dist-build.log` e non blocca il commit.
+
 ## 4.0.7 — 2026-12-03
 
 ### Novità
