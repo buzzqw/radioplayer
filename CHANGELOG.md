@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.7 — 2026-12-03
+
+### Novità
+
+- Se non esiste nessun file M3U, all'avvio il programma propone di creare una
+  playlist di esempio (`radio.m3u`, 10 stazioni verificate, incorporata nel
+  binario) nella cartella di configurazione, invece di fermarsi con un errore.
+  La cartella di configurazione è ora tra quelle in cui vengono cercati i `.m3u`.
+
 ## 4.0.6 — 2026-12-03
 
 ### Sicurezza

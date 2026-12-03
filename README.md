@@ -328,6 +328,8 @@ radioplayer --debug stations.m3u        # log su file
 radioplayer --strict-tls stations.m3u   # vieta il fallback TLS non verificato
 ```
 
+Se non viene trovato nessun file `.m3u` (cartella corrente, cartella del programma, cartella di configurazione), il programma propone di creare una **playlist di esempio** (`radio.m3u`, 10 stazioni verificate) nella cartella di configurazione, così al primo avvio non resti bloccato.
+
 All'avvio riprende l'ultima stazione selezionata (se ancora presente nella playlist). Premi `p` o `Spazio` per iniziare ad ascoltare.
 
 ---

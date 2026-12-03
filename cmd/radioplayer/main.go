@@ -57,6 +57,8 @@ func findM3UFiles() []string {
 	if cwd, err := os.Getwd(); err == nil {
 		dirs = append(dirs, cwd)
 	}
+	// Playlist created by offerDefaultPlaylist (also found when started from a menu shortcut).
+	dirs = append(dirs, config.GetConfigDir())
 	return m3u.DiscoverM3UFiles(dirs...)
 }
 
@@ -184,6 +186,9 @@ func resolveM3UFile(fileArg string, forceChoose, useLast bool, in io.Reader, out
 
 	m3uFiles := findM3UFilesFn()
 	if len(m3uFiles) == 0 {
+		if path := offerDefaultPlaylist(in, out); path != "" {
+			return path
+		}
 		cwd, _ := os.Getwd()
 		_, _ = fmt.Fprintln(out, "❌ Nessun file M3U trovato")
 		_, _ = fmt.Fprintf(out, "   Directory corrente: %s\n", cwd)

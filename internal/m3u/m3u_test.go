@@ -118,3 +118,15 @@ func TestSerializeStripsNewlinesFromURL(t *testing.T) {
 		t.Fatalf("playlist injection possible:\n%s", out)
 	}
 }
+
+func TestDefaultPlaylistIsValid(t *testing.T) {
+	st := ParseString(DefaultPlaylist())
+	if len(st) < 5 {
+		t.Fatalf("default playlist has only %d stations", len(st))
+	}
+	for _, s := range st {
+		if !IsValidURL(s.URL) || s.Name == "" || s.Group() == "" {
+			t.Fatalf("bad entry: %+v", s)
+		}
+	}
+}

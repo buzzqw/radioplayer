@@ -1,0 +1,21 @@
+#EXTM3U
+#EXTINF:-1 group-title="Italia",Rai Radio 1
+http://icestreaming.rai.it/1.mp3
+#EXTINF:-1 group-title="Italia",Rai Radio 2
+http://icestreaming.rai.it/2.mp3
+#EXTINF:-1 group-title="Italia",Rai Radio 3
+http://icestreaming.rai.it/3.mp3
+#EXTINF:-1 group-title="Classica",Rai Radio 5 Classica
+http://icestreaming.rai.it/5.mp3
+#EXTINF:-1 group-title="Classica",Radio Classica (Public Domain Project)
+http://relay.publicdomainproject.org/classical.mp3
+#EXTINF:-1 group-title="Ambient",SomaFM Groove Salad
+http://ice1.somafm.com/groovesalad-128-mp3
+#EXTINF:-1 group-title="Ambient",SomaFM Drone Zone
+http://ice1.somafm.com/dronezone-128-mp3
+#EXTINF:-1 group-title="Ambient",SomaFM Deep Space One
+http://ice1.somafm.com/deepspaceone-128-mp3
+#EXTINF:-1 group-title="Jazz",SomaFM Sonic Universe
+http://ice1.somafm.com/sonicuniverse-128-mp3
+#EXTINF:-1 group-title="Pop",SomaFM Secret Agent
+http://ice1.somafm.com/secretagent-128-mp3
