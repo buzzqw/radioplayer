@@ -95,3 +95,26 @@ func TestSerializeRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip failed: %+v", parsed)
 	}
 }
+
+func TestParseStringSanitizesControlChars(t *testing.T) {
+	st := ParseString("#EXTM3U\n#EXTINF:-1 group-title=\"G\x1b[2J\",Nome\x1b]0;x\x07 Radio\nhttp://example.com/s\n")
+	if len(st) != 1 {
+		t.Fatalf("stations = %d", len(st))
+	}
+	if strings.ContainsAny(st[0].Name+st[0].Group(), "\x1b\x07") {
+		t.Fatalf("control chars survived: %q %q", st[0].Name, st[0].Group())
+	}
+}
+
+func TestSerializeStripsNewlinesFromURL(t *testing.T) {
+	out := Serialize([]models.RadioStation{{Name: "x", URL: "http://a/b\n#EXTINF:-1,evil\nhttp://evil/"}})
+	entries := 0
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "#EXTINF") {
+			entries++
+		}
+	}
+	if entries != 1 || len(ParseString(out)) != 1 {
+		t.Fatalf("playlist injection possible:\n%s", out)
+	}
+}

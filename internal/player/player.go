@@ -61,7 +61,7 @@ var (
 		"equalizer=f=400:width=400:g=4,equalizer=f=2500:width=1000:g=2",
 	}
 	eqNames      = []string{"Flat", "Bass Boost", "Voice", "Classical", "Rock"}
-	sanitizeFile = regexp.MustCompile(`[^\w\s-]`)
+	sanitizeFile = regexp.MustCompile(`[^\w -]`)
 )
 
 // EditorState holds the modal form state for adding or editing a station.
@@ -2335,7 +2335,7 @@ func (p *RadioPlayer) statsMonitorLoop(gen uint64, stopCh <-chan struct{}) {
 							newTitle = mt
 						}
 					}
-					newTitle = strings.TrimSpace(newTitle)
+					newTitle = strings.TrimSpace(models.SanitizeText(newTitle))
 					if newTitle != "" && newTitle != curTitle {
 						p.onMetadataUpdate("stream_title", newTitle)
 					}

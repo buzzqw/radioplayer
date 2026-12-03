@@ -138,6 +138,10 @@ func ParseString(content string) []models.RadioStation {
 		if strings.HasPrefix(line, "#EXTINF:") {
 			duration, attrs, title, ok := parseExtinf(line)
 			if ok {
+				title = models.SanitizeText(title)
+				for k, v := range attrs {
+					attrs[k] = models.SanitizeText(v)
+				}
 				attrs["title"] = title
 				attrs["duration"] = duration
 				for k, v := range attrs {
@@ -145,7 +149,7 @@ func ParseString(content string) []models.RadioStation {
 				}
 			}
 		} else if strings.HasPrefix(line, "#EXTGRP:") {
-			group := strings.TrimSpace(strings.TrimPrefix(line, "#EXTGRP:"))
+			group := strings.TrimSpace(models.SanitizeText(strings.TrimPrefix(line, "#EXTGRP:")))
 			currentAttrs["group-title"] = group
 		} else if !strings.HasPrefix(line, "#") {
 			if IsPlayableTarget(line) {
@@ -272,7 +276,7 @@ func Serialize(stations []models.RadioStation) string {
 	for _, st := range stations {
 		b.WriteString(FormatExtinf(st))
 		b.WriteByte('\n')
-		b.WriteString(st.URL)
+		b.WriteString(strings.NewReplacer("\r", "", "\n", "").Replace(st.URL))
 		b.WriteByte('\n')
 	}
 	return b.String()

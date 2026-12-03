@@ -118,7 +118,8 @@ func (c *Controller) Start(streamURL string, volume int) bool {
 	if c.AudioOutputDev != "" {
 		args = append(args, fmt.Sprintf("--audio-device=%s", c.AudioOutputDev))
 	}
-	args = append(args, streamURL)
+	// "--" ends option parsing: a URL starting with "-" can never become an mpv option.
+	args = append(args, "--", streamURL)
 
 	logging.Default().Info("Avvio MPV: %s %s", Binary(), strings.Join(args, " "))
 

@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.0.4 — 2026-12-03
+
+Revisione di sicurezza e robustezza.
+
+### Sicurezza
+
+- Terminale: titoli ICY, nomi di stazioni, gruppi e dati di RadioBrowser vengono
+  ripuliti da caratteri di controllo (ESC, OSC, C1) e da override bidi prima
+  di essere mostrati: uno stream o una playlist ostile non può più inviare
+  sequenze al terminale (cambio titolo, spostamenti del cursore, ecc.).
+- mpv: l'URL viene passato dopo `--`, così un URL che inizia con `-` non può
+  diventare un'opzione di mpv (per esempio `--script=...`).
+- Socket IPC di mpv su Unix: directory privata con nome casuale (in
+  `$XDG_RUNTIME_DIR` se disponibile) invece di un percorso prevedibile in
+  `/tmp` che un altro utente locale poteva creare in anticipo.
+- Notifiche: macOS esegue l'escape del backslash (iniezione AppleScript dai
+  titoli dei brani); `notify-send` riceve `--` prima del testo.
+- Salvataggio M3U: CR/LF rimossi dagli URL, niente iniezione di voci nella
+  playlist.
+
+### Robustezza
+
+- ICY: `icy-metaint` limitato a 1 MiB (un server ostile poteva far allocare
+  gigabyte di memoria).
+- ICY: attesa di 5 s prima di riconnettersi se lo stream si chiude subito,
+  invece di un ciclo continuo di richieste.
+- RadioBrowser: risposte API limitate a 16 MiB.
+- Registrazione: i caratteri di spaziatura speciali nei nomi file vengono
+  sostituiti con uno spazio.
+
 ## 4.0.3 — 2026-12-03
 
 Prima release della versione Go. Riassume anche le modifiche delle versioni

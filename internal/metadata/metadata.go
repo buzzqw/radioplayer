@@ -18,6 +18,10 @@ import (
 	"github.com/buzzqw/radioplayer/internal/models"
 )
 
+// maxMetaInt bounds the icy-metaint a server may announce (real streams use
+// 8–32 KiB), so a hostile value cannot make us allocate gigabytes.
+const maxMetaInt = 1 << 20
+
 var (
 	streamTitleSemicolonRe = regexp.MustCompile(`(?s)StreamTitle='(.*?)'\s*;`)
 	streamTitleFallbackRe  = regexp.MustCompile(`StreamTitle='([^']*)'`)
@@ -26,10 +30,10 @@ var (
 // ParseStreamTitle extracts StreamTitle from an ICY metadata block.
 func ParseStreamTitle(metadataStr string) string {
 	if m := streamTitleSemicolonRe.FindStringSubmatch(metadataStr); m != nil {
-		return strings.TrimSpace(m[1])
+		return strings.TrimSpace(models.SanitizeText(m[1]))
 	}
 	if m := streamTitleFallbackRe.FindStringSubmatch(metadataStr); m != nil {
-		return strings.TrimSpace(m[1])
+		return strings.TrimSpace(models.SanitizeText(m[1]))
 	}
 	return ""
 }
@@ -187,7 +191,11 @@ func (m *Monitor) loop(ctx context.Context, gen uint64, streamURL string) {
 			return
 		}
 
-		if !m.streamOnce(ctx, streamURL) {
+		started := time.Now()
+		ok := m.streamOnce(ctx, streamURL)
+		// Wait before reconnecting unless the stream was healthy for a while,
+		// so a server that closes immediately is not hammered in a tight loop.
+		if !ok || time.Since(started) < 5*time.Second {
 			select {
 			case <-ctx.Done():
 				return
@@ -226,7 +234,7 @@ func (m *Monitor) streamOnce(ctx context.Context, streamURL string) bool {
 		return false
 	}
 	metaint, err := strconv.Atoi(strings.TrimSpace(metaintStr))
-	if err != nil || metaint <= 0 {
+	if err != nil || metaint <= 0 || metaint > maxMetaInt {
 		return false
 	}
 

@@ -29,6 +29,9 @@ var baseURLs = []string{
 	"https://nl1.api.radio-browser.info/json",
 }
 
+// maxResponseBytes caps an API response so a hostile or broken server cannot exhaust memory.
+const maxResponseBytes = 16 << 20
+
 var userAgent = "RadioPlayerM3U/" + models.Version
 
 type cacheKey struct {
@@ -197,7 +200,7 @@ func (a *API) getJSONCtx(ctx context.Context, path string, params url.Values) ([
 				break
 			}
 
-			body, readErr := io.ReadAll(resp.Body)
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 			_ = resp.Body.Close()
 
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -315,7 +318,7 @@ func convertRBStations(items []rbStation) []models.RadioStation {
 		if streamURL == "" || !m3u.IsValidURL(streamURL) {
 			continue
 		}
-		name := strings.TrimSpace(item.Name)
+		name := strings.TrimSpace(models.SanitizeText(item.Name))
 		if name == "" {
 			name = "Unknown"
 		}
@@ -324,14 +327,14 @@ func convertRBStations(items []rbStation) []models.RadioStation {
 			URL:  streamURL,
 			Metadata: map[string]string{
 				"title":       name,
-				"group-title": item.Country,
+				"group-title": models.SanitizeText(item.Country),
 				"tvg-logo":    item.Favicon,
 				"rb-uuid":     item.StationUUID,
 				"rb-votes":    strconv.Itoa(item.Votes),
 				"rb-bitrate":  strconv.Itoa(item.Bitrate),
-				"rb-codec":    item.Codec,
-				"rb-country":  item.Country,
-				"rb-tags":     item.Tags,
+				"rb-codec":    models.SanitizeText(item.Codec),
+				"rb-country":  models.SanitizeText(item.Country),
+				"rb-tags":     models.SanitizeText(item.Tags),
 			},
 		})
 	}

@@ -1,7 +1,11 @@
 package metadata
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -43,5 +47,24 @@ func TestHistoryAddExportLoad(t *testing.T) {
 	h2.Load(path)
 	if got := h2.GetLast(10); len(got) != 2 || got[1].Artist != "A3" {
 		t.Fatalf("loaded history mismatch: %+v", got)
+	}
+}
+
+func TestParseStreamTitleStripsControlChars(t *testing.T) {
+	got := ParseStreamTitle("StreamTitle='Artist - \x1b]0;pwned\x07Song\x1b[31m';")
+	if strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("control characters survived: %q", got)
+	}
+}
+
+func TestStreamOnceRejectsHugeMetaint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("icy-metaint", "2000000000")
+		_, _ = w.Write([]byte("x"))
+	}))
+	defer srv.Close()
+	m := NewMonitor(nil)
+	if m.streamOnce(context.Background(), srv.URL) {
+		t.Fatal("a 2 GB icy-metaint must be rejected, not allocated")
 	}
 }

@@ -2,7 +2,9 @@ package models
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -128,4 +130,40 @@ type HistoryEntry struct {
 	Song      string `json:"song"`
 	Station   string `json:"station"`
 	Timestamp string `json:"timestamp"`
+}
+
+// SanitizeText makes untrusted text (ICY titles, station names, API data)
+// safe to print in a terminal: control characters (including ESC, so no ANSI
+// or OSC sequences), and bidi override characters, are removed; tabs and line
+// breaks become spaces.
+func SanitizeText(s string) string {
+	if s == "" {
+		return s
+	}
+	clean := true
+	for _, r := range s {
+		if unicode.IsControl(r) || isBidiControl(r) {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			b.WriteByte(' ')
+		case unicode.IsControl(r) || isBidiControl(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func isBidiControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
 }
