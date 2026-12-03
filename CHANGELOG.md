@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.6 — 2026-12-03
+
+### Sicurezza
+
+- Dipendenze: aggiornati `brotli` (1.2.7) e `klauspost/compress` (1.20.2), che
+  correggono due vulnerabilità segnalate da `govulncheck` (allocazione
+  eccessiva e panic nella decompressione), usate dalla libreria 7z.
+
 ## 4.0.5 — 2026-12-03
 
 ### Novità
