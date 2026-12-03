@@ -27,6 +27,9 @@ jobs:
       - name: Build
         run: make all VERSION=${GITHUB_REF_NAME#v}
 
+      - name: Pacchetto Windows (con mpv incluso)
+        run: make package-windows VERSION=${GITHUB_REF_NAME#v}
+
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
 

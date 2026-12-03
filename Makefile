@@ -7,9 +7,29 @@ VERSION := dev
 endif
 LDFLAGS := -s -w -X github.com/buzzqw/radioplayer/internal/models.Version=$(VERSION)
 
-.PHONY: hooks version all all-arm64 test build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
+.PHONY: hooks version package-windows all all-arm64 test build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
 
 all: build-linux build-windows build-freebsd build-linux-arm64 build-freebsd-arm64
+
+# mpv per Windows incluso nello zip di release (build pinnata + checksum).
+MPV_WIN_TAG    := 2026-12-02-6a98198312
+MPV_WIN_FILE   := mpv-x86_64-20261202-git-6a98198312.7z
+MPV_WIN_SHA256 := 3440bc447676b28a9748728eb9efb19224175f31d0611ec089d09e46779ad0df
+MPV_WIN_URL    := https://github.com/zhongfly/mpv-winbuild/releases/download/$(MPV_WIN_TAG)/$(MPV_WIN_FILE)
+
+# Zip Windows: radioplayer.exe + mpv.exe (richiede curl, 7z e zip).
+package-windows: build-windows
+	mkdir -p dist/mpv-win
+	curl -fsSL -o dist/mpv-win/$(MPV_WIN_FILE) $(MPV_WIN_URL)
+	echo "$(MPV_WIN_SHA256)  dist/mpv-win/$(MPV_WIN_FILE)" | sha256sum -c -
+	7z x -y -odist/mpv-win/ex dist/mpv-win/$(MPV_WIN_FILE) mpv.exe >/dev/null
+	rm -rf dist/pkg-windows && mkdir -p dist/pkg-windows
+	cp dist/$(APP)-windows-amd64.exe dist/pkg-windows/$(APP).exe
+	cp dist/mpv-win/ex/mpv.exe dist/pkg-windows/mpv.exe
+	cp LICENSE packaging/THIRD-PARTY-WINDOWS.txt dist/pkg-windows/
+	rm -f dist/$(APP)-windows-amd64.zip
+	cd dist/pkg-windows && zip -q -9 ../$(APP)-windows-amd64.zip *
+	rm -rf dist/mpv-win dist/pkg-windows
 
 hooks:
 	git config core.hooksPath .githooks

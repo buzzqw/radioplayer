@@ -16,14 +16,15 @@ import (
 
 // ErrMPVNotFound is returned when the mpv binary is not in PATH.
 var ErrMPVNotFound = errors.New(
-	"MPV non installato o non nel PATH. Installalo con: " +
+	"MPV non trovato (cercato accanto all'eseguibile, in $RADIOPLAYER_MPV e nel PATH). Installalo con: " +
 		"Ubuntu/Debian: sudo apt install mpv | " +
-		"Fedora: sudo dnf install mpv | FreeBSD: pkg install mpv | macOS: brew install mpv",
+		"Fedora: sudo dnf install mpv | FreeBSD: pkg install mpv | macOS: brew install mpv | " +
+		"Windows: usa lo zip di release, che include mpv.exe",
 )
 
 // CheckMPV returns true if mpv is executable.
 func CheckMPV() bool {
-	cmd := exec.Command("mpv", "--version")
+	cmd := exec.Command(Binary(), "--version")
 	return cmd.Run() == nil
 }
 
@@ -43,7 +44,7 @@ type AudioDeviceOption struct {
 
 // ListAudioDevices queries `mpv --audio-device=help` and returns available output devices.
 func ListAudioDevices() []AudioDeviceOption {
-	out, err := exec.Command("mpv", "--audio-device=help").Output()
+	out, err := exec.Command(Binary(), "--audio-device=help").Output()
 	if err != nil {
 		return nil
 	}
@@ -119,9 +120,9 @@ func (c *Controller) Start(streamURL string, volume int) bool {
 	}
 	args = append(args, streamURL)
 
-	logging.Default().Info("Avvio MPV: mpv %s", strings.Join(args, " "))
+	logging.Default().Info("Avvio MPV: %s %s", Binary(), strings.Join(args, " "))
 
-	cmd := exec.Command("mpv", args...)
+	cmd := exec.Command(Binary(), args...)
 	configureProcess(cmd)
 
 	if err := cmd.Start(); err != nil {

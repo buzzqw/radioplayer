@@ -273,7 +273,11 @@ sudo pacman -S mpv ffmpeg libnotify
 sudo pkg install mpv ffmpeg
 ```
 
-Su Windows installa [mpv](https://mpv.io/installation/) (e opzionalmente ffmpeg) e aggiungili al `PATH`.
+### Windows
+
+Scarica `radioplayer-windows-amd64.zip` dalla pagina [Releases](https://github.com/buzzqw/radioplayer/releases), estrailo ed esegui `radioplayer.exe`: lo zip include già **`mpv.exe`**, quindi non serve installare nulla. Per usare un altro mpv imposta la variabile d'ambiente `RADIOPLAYER_MPV` con il percorso dell'eseguibile.
+
+Il player cerca mpv, in ordine: `RADIOPLAYER_MPV`, la cartella di `radioplayer` (anche in una sottocartella `mpv/`), il `PATH`. La registrazione con `ffmpeg` resta opzionale e richiede ffmpeg nel `PATH`; senza, si usa `stream-record` di mpv.
 
 ### Compilazione
 
@@ -282,7 +286,8 @@ Richiede Go (versione in `go.mod`).
 ```bash
 make build-linux          # dist/radioplayer-linux-amd64
 make build-linux-arm64
-make build-windows        # dist/radioplayer-windows-amd64.exe
+make build-windows        # dist/radioplayer-windows-amd64.exe (senza mpv)
+make package-windows      # dist/radioplayer-windows-amd64.zip (con mpv.exe)
 make build-freebsd        # (e build-freebsd-arm64)
 make all                  # tutte le piattaforme
 make test                 # go vet + go test -race

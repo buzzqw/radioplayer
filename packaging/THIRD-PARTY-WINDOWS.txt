@@ -1,0 +1,18 @@
+Radio Player M3U - pacchetto Windows
+====================================
+
+Questo archivio contiene due programmi distinti:
+
+1. radioplayer.exe  - Radio Player M3U, GPL v3
+   https://github.com/buzzqw/radioplayer
+
+2. mpv.exe          - mpv, lettore multimediale (GPL v2 o successiva)
+   Build non modificata di zhongfly/mpv-winbuild, release 2026-12-02-6a98198312
+   https://github.com/zhongfly/mpv-winbuild/releases/tag/2026-12-02-6a98198312
+   Sorgenti di mpv: https://github.com/mpv-player/mpv
+   mpv incorpora FFmpeg e altre librerie, ciascuna con la propria licenza;
+   i sorgenti e le istruzioni di compilazione sono nel repository della build.
+
+radioplayer.exe usa il file mpv.exe che si trova nella sua stessa cartella.
+Per usare un altro mpv imposta la variabile d'ambiente RADIOPLAYER_MPV con il
+percorso completo dell'eseguibile.
