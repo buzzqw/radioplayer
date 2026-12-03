@@ -1,131 +1,211 @@
 # 🎵 Radio Player M3U
 
-![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL%20v3-green)
-![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
-![Version](https://img.shields.io/badge/Version-3.1-orange)
+![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20FreeBSD-lightgrey)
 
-Lettore di stazioni radio da terminale, **cross-platform** (Linux · macOS · Windows), con interfaccia TUI colorata basata su [Rich](https://github.com/Textualize/rich), metadati in tempo reale, registrazione stream e ricerca integrata su [RadioBrowser.info](https://www.radio-browser.info).
+Lettore di stazioni radio da terminale, scritto in **Go**: un singolo binario statico, con interfaccia TUI colorata basata su [Bubble Tea](https://github.com/charmbracelet/bubbletea), metadati in tempo reale, registrazione stream e ricerca integrata su [RadioBrowser.info](https://www.radio-browser.info).
+
+> **Nota:** il progetto è stato riscritto in Go. L'ultima versione Python (3.1.0) è conservata sul branch [`archive/python`](https://github.com/buzzqw/radioplayer/tree/archive/python) e sul tag [`v3.1.0-python`](https://github.com/buzzqw/radioplayer/releases/tag/v3.1.0-python); non riceve più aggiornamenti.
 
 ---
 
 ## 📸 Anteprima
 
+Catture reali della TUI (terminale 120×28).
+
 ### Schermata principale (in riproduzione)
 
 ```
-╭──────────────────────────────────────────────────────────────────────────────╮
-│ 🎵 RADIO PLAYER M3U  ⏰ 21:45:03  Uptime: 01:23  🔊 ████████░░ 80%  📝 ✗  🔔 │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Status ─────────────────────────────────────────────────────────────────────╮
-│ ▶  IN RIPRODUZIONE  │  📡 Radio Deejay                                       │
-│ 🎤 The Weeknd  🎼 Blinding Lights  [01:23]  ▁▁▅▁▁▇▁▃                         │
-│ 🔊 128 kbps  •  AAC  •  📦 OK                                                │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ 📻 Stazioni (9 totali) ─────────────────────────────────────────────────────╮
-│   ── Italia ──                                                               │
-│  👉   ★ 1  Radio Deejay                                                     │
-│       2  Radio 105                                                            │
-│   ▶️   3  RDS                                                                │
-│   ── UK ──                                                                   │
-│       4  BBC Radio 1                                                          │
-│       5  BBC Radio 2                                                          │
-│   ── Jazz ──                                                                 │
-│       6  Smooth Jazz                                                          │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ 🎮 Controlli ───────────────────────────────────────────────────────────────╮
-│ ↑/↓ Seleziona  p/Spazio Play/Pausa  x Stop                                   │
-│ n/N Stazione   +/- Volume           m Muto                                   │
-│ /   Cerca      g Gruppi             f Preferiti                              │
-│ b   RadioBrowser d Rimuovi          e EQ                                     │
-│ ?   Aiuto      q Esci               * Preferito                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 01:51  🕒 07:24:56 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── Now Playing ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ▶ LIVE   📡 SomaFM Groove Salad   Ambient                                                                           │
+│ 🎤 Tosca  •  🎼 Have Some Fun (Speak + Spell Version) [00:05]  ▂▁▆▂▄▁▂▃▁▁▄▂                                          │
+│ ⚡ 127 kbps  •  MP3  •  Buf 15.7s  •  📦 Cache 100%                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 📻 Stazioni (7) [1–7] ──────────────────────────────────────────╮╭── ✨ Dettagli ──────────────────────────────────╮
+│   ── Ambient ──────────────────────────────────────────────────   ││SomaFM Groove Salad                              │
+│ ▸ ▶      1 SomaFM Groove Salad                                    ││ Ambient   ☆ Non preferita                       │
+│          2 SomaFM Drone Zone                                      ││http://ice1.somafm.com/groovesalad-128-mp3       │
+│          3 SomaFM Deep Space One                                  ││────────────────────────────────────             │
+│   ── Italia ───────────────────────────────────────────────────   ││EQ: Flat   Auto-Reconn: ON                       │
+│          4 IT::Radio Rai1                                         ││Sleep: OFF   Tema: cyber                         │
+│          5 IT::Radio Rai3                                         ││Codec: MP3   Rate: 127 kbps   Play: 00:09        │
+│   ── Classica ─────────────────────────────────────────────────   │╰─────────────────────────────────────────────────╯
+│          6 IT::Radio Rai5 Classica                                │╭── 📜 Brani Recenti ─────────────────────────────╮
+│   ── Jazz ─────────────────────────────────────────────────────   ││07:24 Tosca - Have Some Fun (Speak + Spell Ver…  │
+│          7 SomaFM Sonic Universe                                  ││07:24 Transponder - Running Binary Nightside     │
+│                                                                   ││07:24 Innesti - Overwriting of Spaces            │
+╰───────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Spazio  Play/Pausa   x  Stop   n/N  Succ/Prec   +/-  Vol   m  Muto   /  Cerca   g  Gruppi   b  Browser              │
+│  a/E  Add/Mod   o/O  M3U/Audio   *  Pref   f  SoloPref   d/u  Del/Undo   e  EQ   r  Rec   z  Sleep   C  Check        │
+│  T  Tema   A  Reconn   h  Storia   ?  Aiuto   q  Esci                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-### Ricerca nel M3U locale (`/`)
+Il pannello **Dettagli** a destra mostra codec, bitrate, EQ, tema e sleep timer; sotto compaiono i **brani recenti**.
 
-Digita `/` per filtrare la lista — la parte che combacia viene evidenziata:
+### Ricerca (`/`)
+
+Digita `/` per filtrare la playlist: i risultati locali compaiono sopra, quelli trovati su RadioBrowser.info sotto (🌐).
 
 ```
-╭─ 📻 Stazioni  /radio  (2 di 9 totali) ───────────────────────────────────────╮
-│   ── Italia ──                                                               │
-│  👉    3  IT::Radio Deejay                                                  │
-│   ── UK ──                                                                   │
-│       4  BBC Radio 1                                                          │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ 🎮 Controlli ───────────────────────────────────────────────────────────────╮
-│ /radio_    Cerca stazione locale...                                          │
-│ ↑/↓ Seleziona  p/Spazio Play/Pausa  +/= Vol+  -/_ Vol-  m Muto  g Gruppi    │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 00:16  🕒 07:26:03 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── Now Playing ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ▶ LIVE   📡 SomaFM Groove Salad   Ambient                                                                           │
+│ 🎤 Tosca  •  🎼 Have Some Fun (Speak + Spell Version) [00:10]  ▁▂▁▁▂▂▅▂▂▆▃▁                                          │
+│ ⚡ 127 kbps  •  MP3  •  Buf 15.6s  •  📦 Cache 100%                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 🔍 Ricerca /soma (4 locali • 6 online) ─────────────────────────╮╭── ✨ Dettagli ──────────────────────────────────╮
+│   ── 📁 Nella Playlist (4) ─────────────────────────────────────  ││SomaFM Groove Salad                              │
+│ ▸ ▶     1 SomaFM Groove Salad                                     ││ Ambient   ☆ Non preferita                       │
+│         2 SomaFM Drone Zone                                       ││http://ice1.somafm.com/groovesalad-128-mp3       │
+│         3 SomaFM Deep Space One                                   ││────────────────────────────────────             │
+│         7 SomaFM Sonic Universe                                   ││EQ: Flat   Auto-Reconn: ON                       │
+│   ── 🌐 Scoperte Online (6) ───────────────────────────────────   ││Sleep: OFF   Tema: cyber                         │
+│   🌐 Soma FM Groove Salad 320K AAC HLS [The United States…]       ││Codec: MP3   Rate: 127 kbps   Play: 00:14        │
+│   🌐 BBC Somali Radio [The United Kingdo…]                        ││                                                 │
+│   🌐 Somali Super Sport [The United States…]                      ││                                                 │
+│   🌐 SomaFM Jolly Old Soul [The United States…]                   ││                                                 │
+│   🌐 Translation of the Quran in Somali [Kuwait • 128k]           ││                                                 │
+╰───────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ 🔍 CERCA (Stile/Paese/Nome): /soma    (↑/↓ naviga • ↵ ascolta • Tab aggiungi • Esc chiudi)                           │
+│  Spazio  Play/Pausa   x  Stop   n/N  Succ/Prec   +/-  Vol   m  Muto   /  Cerca   g  Gruppi   b  Browser              │
+│  a/E  Add/Mod   o/O  M3U/Audio   *  Pref   f  SoloPref   d/u  Del/Undo   e  EQ   r  Rec   z  Sleep   C  Check        │
+│  T  Tema   A  Reconn   h  Storia   ?  Aiuto   q  Esci                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
-
-> Il testo `radio` in `IT::Radio Deejay` e `BBC Radio 1` appare in **giallo bold** per indicare dove combacia.
 
 ### Filtrato per gruppo (`g`)
 
-Ciclando con `g`, il pannello mostra solo il gruppo corrente:
+`g` apre il selettore dei gruppi con il conteggio delle stazioni; `G` cicla tra i gruppi.
 
 ```
-╭─ 📻 Stazioni Italia (4 di 9 totali) ─────────────────────────────────────────╮
-│  ★ 👉▶️ 1  Radio Deejay                                                     │
-│       2  Radio 105                                                            │
-│       3  RDS                                                                 │
-│       4  RTL 102.5                                                            │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 02:02  🕒 07:25:07 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 📋 Gruppi  (↑/↓, Click, Invio, Esc) ───────────────────────────────────────────────────────────────────────────────╮
+│ ▸  Tutti i gruppi                                                                                          7 stazi…  │
+│    Ambient                                                                                                 3 stazi…  │
+│    Classica                                                                                                1 stazi…  │
+│    Italia                                                                                                  2 stazi…  │
+│    Jazz                                                                                                    1 stazi…  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+```
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 02:05  🕒 07:25:10 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── Now Playing ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ▶ LIVE   📡 SomaFM Groove Salad   Ambient                                                                           │
+│ 🎤 Tosca  •  🎼 Have Some Fun (Speak + Spell Version) [00:20]  ▁▂▁▂▅▂▅▄▁▂▁▁                                          │
+│ 💬 📋 Gruppo: Classica                                                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 📻 Stazioni  Classica  (1/7) [1–1] ─────────────────────────────╮╭── ✨ Dettagli ──────────────────────────────────╮
+│   ── Classica ─────────────────────────────────────────────────   ││IT::Radio Rai5 Classica                          │
+│ ▸        6 IT::Radio Rai5 Classica                                ││ Classica   ☆ Non preferita                      │
+│                                                                   ││http://icestreaming.rai.it/5.mp3                 │
+│                                                                   ││────────────────────────────────────             │
+│                                                                   ││EQ: Flat   Auto-Reconn: ON                       │
+│                                                                   ││Sleep: OFF   Tema: cyber                         │
+│                                                                   ││Codec: MP3   Rate: 127 kbps   Play: 00:24        │
+│                                                                   │╰─────────────────────────────────────────────────╯
+│                                                                   │╭── 📜 Brani Recenti ─────────────────────────────╮
+│                                                                   ││07:24 Tosca - Have Some Fun (Speak + Spell Ver…  │
+│                                                                   ││07:24 Transponder - Running Binary Nightside     │
+│                                                                   ││07:24 Innesti - Overwriting of Spaces            │
+╰───────────────────────────────────────────────────────────────────╯╰─────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Spazio  Play/Pausa   x  Stop   n/N  Succ/Prec   +/-  Vol   m  Muto   /  Cerca   g  Gruppi   b  Browser              │
+│  a/E  Add/Mod   o/O  M3U/Audio   *  Pref   f  SoloPref   d/u  Del/Undo   e  EQ   r  Rec   z  Sleep   C  Check        │
+│  T  Tema   A  Reconn   h  Storia   ?  Aiuto   q  Esci                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 ### Schermata di aiuto (`?`)
 
-Premi `?` per vedere tutti i comandi in una tabella:
-
 ```
-╭─ 💡 Aiuto  (premi ? per chiudere) ───────────────────────────────────────────╮
-│ Tasto        Azione                    Tasto        Azione                    │
-│ ↑/↓          Seleziona stazione        p / Spazio   Play/Pausa               │
-│ 1-9 + ↵      Vai a stazione numero     g            Filtro per gruppo        │
-│ *            Aggiungi/rimuovi pref     d            Rimuovi stazione          │
-│ /            Cerca nel M3U             e            Preset EQ                 │
-│ + / = / -/_  Volume ± 5%               m            Muto/Riattiva            │
-│ r            Registra stream           t            Notifiche ON/OFF          │
-│ l            Logging ON/OFF            b            Sfoglia RadioBrowser      │
-│ s            Salva cronologia          h            Cronologia brani          │
-│ ?            Questo aiuto              q            Esci                      │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 01:53  🕒 07:24:58 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 💡 Aiuto & Scorciatoie  (Esc o ? per chiudere) ────────────────────────────────────────────────────────────────────╮
+│ Tasto           Azione                       Tasto           Azione                                                  │
+│ ↑/↓ / Wheel     Seleziona stazione           p / Spazio / ↵  Play/Pausa (o Click)                                    │
+│ n / N           Stazione succ/prec           x               Stop                                                    │
+│ Shift+↑/↓       Riordina stazione            a / E           Aggiungi / Modifica                                     │
+│ o / O           Cambia M3U / Output audio    C               Verifica stato stream                                   │
+│ 1-9 + ↵         Vai a stazione numero        g / G           Scegli / Cicla gruppo                                   │
+│ *               Aggiungi/rimuovi preferito   f               Solo preferiti                                          │
+│ d / u           Rimuovi / annulla            /               Cerca nel M3U                                           │
+│ + / -           Volume ± 5%                  m               Muto/Riattiva                                           │
+│ e / T           Preset EQ / Tema colori      r               Registra stream (+ .cue)                                │
+│ z / A           Sleep timer / Auto-Reconn    t / l           Notifiche / Logging                                     │
+│ b               RadioBrowser (F1/F2/F3)      h / s           Cronologia (↵ sintonizza) / Esporta                     │
+│ PgUp/PgDn       Salta 5 stazioni             Home/End        Prima/ultima                                            │
+│ j + a-z         Salta per iniziale           Esc             Rimuovi filtri / Chiudi                                 │
+│ ?               Questo aiuto                 q               Esci                                                    │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 ### Cronologia brani (`h`)
 
 ```
-╭─ 📜 Cronologia brani  (premi H per chiudere) ────────────────────────────────╮
-│  #   Artista          Brano                 Stazione          Orario          │
-│  1   The Weeknd       Blinding Lights       Radio Deejay      21:45           │
-│  2   Dua Lipa         Levitating            Radio Deejay      21:42           │
-│  3   Coldplay         A Sky Full of Stars   Radio Deejay      21:38           │
-│  4   Lady Gaga        Poker Face            Radio 105         21:34           │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 01:52  🕒 07:24:57 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 📜 Cronologia brani  (↑/↓, / filtra, ↵ sintonizza stazione, Esc chiudi) ───────────────────────────────────────────╮
+│     #  Artista                      Brano                                       Stazione                      Orar…  │
+│ ▸   1  Tosca                        Have Some Fun (Speak + Spell Version)       SomaFM Groove Salad           07:24  │
+│     2  Transponder                  Running Binary Nightside                    SomaFM Deep Space One         07:24  │
+│     3  Innesti                      Overwriting of Spaces                       SomaFM Drone Zone             07:24  │
+│     4  Tosca                        Have Some Fun (Speak + Spell Version)       SomaFM Groove Salad           07:23  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
+
+`Invio` sintonizza la stazione del brano selezionato, `/` filtra, `s` esporta in JSON.
 
 ### Ricerca RadioBrowser.info (`b`)
 
-Apri una ricerca globale su 40.000+ stazioni direttamente dal terminale:
+Ricerca globale su 40.000+ stazioni direttamente dal terminale:
 
 ```
-╭─ 🔍 RadioBrowser.info  ✅ 20 stazioni trovate ───────────────────────────────╮
-│ radio italia_                                                                │
-╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ Risultati (20) ─────────────────────────────────────────────────────────────╮
-│      Nome                            Paese  kbps  Codec    ★ Voti            │
-│  👉  Virgin Radio Italia             Italy   128  MP3       16116            │
-│     Radio Italia Solo Musica ✓      Italy     0  MP3        9276            │
-│     CLASSIC HITS RADIO Italia        Italy   192  AAC        5844            │
-│     NEW HITS RADIO Italia            Italy   320  MP3        3849            │
-│     Radio Italia Anni 60             Italy    64  MP3        2998            │
-╰──────────────────────────────────────────────────────────────────────────────╯
-│ ↑/↓ Naviga  ↵ Aggiungi a M3U  p Anteprima/Ferma  ⌫ Cancella  Esc Torna        │
-╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  ♫ RADIO PLAYER  v3.1.0                                                 🔔  🔊 ━━━━━─────  50%  ⏱ 02:01  🕒 07:25:06 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 🔍 RadioBrowser.info  ✅ 20 stazioni trovate ──────────────────────────────────────────────────────────────────────╮
+│ radio italia                                                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── Risultati (20)  [1–15] ────────────────────────────────────────────────────────────────────────────────────────────╮
+│    Nome                                                                              Paese       kbps  Codec     ★…  │
+│ ▸  Radio Italia Solo Musica Italiana                                                 Italy          0  UNKNO…     …  │
+│    Radio Italia Anni 60 - Trentino Alto Adige                                        Italy         64  AAC        …  │
+│    Radio Italianissima                                                               Italy          0  MP3        …  │
+│    RADIO ITALIANA                                                                    Italy        128  MP3        …  │
+│    Radio Italia anni 60                                                              Italy        128  MP3        …  │
+│    Radio Italia Sanremo                                                              Italy          0  AAC+       …  │
+│    Radio Italia Charleroi                                                            Belgium       96  MP3        …  │
+│    Radio Italia Uno                                                                  Italy        128  MP3        …  │
+│    Radio Italia Anni 60 (Emilia-Romagna e Marche)                                    Italy        128  MP3        …  │
+│    Allzic Radio Italia                                                               France       128  MP3        …  │
+│    Radio Italia Network - Network satellite                                          Italy        128  MP3        …  │
+│    Lolliradio Italia                                                                 Italy        128  MP3        …  │
+│    Radio Italia                                                                      Italy         98  AAC        …  │
+│    Crooner Radio Italiano                                                            France       128  MP3        …  │
+│    VCR Classica+ Hi-Fi | Venice Classic Radio Italia                                 Italy        192  AAC+       …  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭── 🎮 Comandi ricerca ────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ↑/↓ Naviga  F1/F2/F3 Voti/Click/Trend  Tab Altri 20  ↵ Aggiungi  p Ferma anteprima  Esc Torna                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-> Le stazioni con `✓` sono **già presenti** nel tuo file M3U e non verranno duplicate.
+> Le stazioni già presenti nel tuo file M3U vengono segnalate e non vengono duplicate.
 
 ---
 
@@ -162,105 +242,72 @@ Apri una ricerca globale su 40.000+ stazioni direttamente dal terminale:
 ## 🚀 Avvio rapido
 
 ```bash
-# 1. Clona il repository
 git clone https://github.com/buzzqw/radioplayer.git
 cd radioplayer
-
-# 2. Installa le dipendenze Python
-pip3 install -r requirements.txt
-
-# 3. Installa mpv (vedi sotto per il tuo sistema)
-
-# 4. Avvia con il file M3U di esempio incluso
-python3 radioplayer.py stations.m3u
+make build-linux            # oppure: go build -o radioplayer ./cmd/radioplayer
+./radioplayer radio.m3u
 ```
 
-`python3 radioplayer.py` lancia direttamente la radio: se non specifichi un file, cerca automaticamente i `.m3u` nella cartella corrente (e in quella dello script) e ti fa scegliere se ce ne sono più di uno. Con `--last` riprende invece l'ultima playlist usata.
+Serve solo **mpv** installato (vedi sotto). Se non specifichi un file, il player cerca i `.m3u` nella cartella corrente e ti fa scegliere se ce ne sono più di uno. Con `--last` riprende l'ultima playlist usata.
 
 ---
 
 ## 📦 Installazione
 
-### Linux — Ubuntu / Debian
+### Dipendenze di sistema
+
+| Strumento | Necessario | Uso |
+|-----------|-----------|-----|
+| `mpv` | ✅ Obbligatorio | Engine di riproduzione audio |
+| `ffmpeg` | ⬜ Opzionale | Registrazione stream (`r`) |
+| `libnotify` (`notify-send`) | ⬜ Opzionale | Notifiche desktop su Linux |
 
 ```bash
-sudo apt update
-sudo apt install mpv python3 python3-pip libnotify-bin ffmpeg
-pip3 install -r requirements.txt
+# Debian / Ubuntu
+sudo apt install mpv ffmpeg libnotify-bin
+# Fedora
+sudo dnf install mpv ffmpeg libnotify
+# Arch / Manjaro
+sudo pacman -S mpv ffmpeg libnotify
+# FreeBSD
+sudo pkg install mpv ffmpeg
 ```
 
-### Linux — Fedora / RHEL
+Su Windows installa [mpv](https://mpv.io/installation/) (e opzionalmente ffmpeg) e aggiungili al `PATH`.
+
+### Compilazione
+
+Richiede Go (versione in `go.mod`).
 
 ```bash
-sudo dnf install mpv python3 python3-pip libnotify ffmpeg
-pip3 install -r requirements.txt
+make build-linux          # dist/radioplayer-linux-amd64
+make build-linux-arm64
+make build-windows        # dist/radioplayer-windows-amd64.exe
+make build-freebsd        # (e build-freebsd-arm64)
+make all                  # tutte le piattaforme
+make test                 # go vet + go test -race
 ```
 
-### Linux — Arch / Manjaro
-
-```bash
-sudo pacman -S mpv python python-pip libnotify ffmpeg
-# dipendenze Python dai repository di sistema (consigliato)
-sudo pacman -S python-rich python-requests python-urllib3 python-pystray python-pillow
-# oppure, se usi un virtualenv:
-pip3 install -r requirements.txt
-```
-
-> **Nota:** per l'icona nel system tray su Linux servono `pystray` e un backend
-> grafico: AppIndicator/GTK (`python-gobject` + `libappindicator-gtk3`) oppure
-> Xorg (`python-xlib`). Se mancano, il player mostra un avviso all'avvio.
-
-### macOS
-
-```bash
-brew install mpv python ffmpeg
-pip3 install -r requirements.txt
-```
-
-### Windows
-
-1. Installa **Python 3.8+** da [python.org](https://www.python.org/downloads/) *(spunta "Add to PATH")*
-2. Installa **MPV** da [mpv.io](https://mpv.io/installation/) e aggiungi la cartella al PATH
-3. *(Opzionale)* Installa **ffmpeg** da [ffmpeg.org](https://ffmpeg.org/download.html) per la registrazione
-4. Installa le dipendenze:
-
-```cmd
-pip install -r requirements.txt
-pip install pywin32 win10toast
-```
-
-### Installazione come pacchetto (opzionale)
-
-```bash
-pip install .
-radioplayer            # comando installato nel PATH
-```
+Per installare nel `PATH`: `go install github.com/buzzqw/radioplayer/cmd/radioplayer@latest`.
 
 ---
 
 ## ▶️ Utilizzo
 
 ```bash
-# Avvia con un file M3U specifico
-python3 radioplayer.py mie_radio.m3u
-
-# Auto-rileva i file .m3u nella cartella corrente
-python3 radioplayer.py
-
-# Riprende l'ultima playlist usata
-python3 radioplayer.py --last
-
-# Info e versione
-python3 radioplayer.py --help
-python3 radioplayer.py --version
-
-# Solo elenco stazioni
-python3 radioplayer.py --list stations.m3u
+radioplayer mie_radio.m3u          # file specifico
+radioplayer                        # auto-rileva i .m3u nella cartella corrente
+radioplayer --last                 # riprende l'ultima playlist usata
+radioplayer --choose               # mostra sempre la scelta della playlist
+radioplayer --list stations.m3u    # solo elenco stazioni
+radioplayer --version
+radioplayer --help
 
 # Opzioni utili
-python3 radioplayer.py --no-tray --no-color --volume 70 stations.m3u
-python3 radioplayer.py --ao null stations.m3u   # test senza audio
-python3 radioplayer.py --strict-tls stations.m3u  # vieta il fallback TLS non verificato
+radioplayer --no-tray --no-color --volume 70 stations.m3u
+radioplayer --ao null stations.m3u      # test senza audio
+radioplayer --debug stations.m3u        # log su file
+radioplayer --strict-tls stations.m3u   # vieta il fallback TLS non verificato
 ```
 
 All'avvio riprende l'ultima stazione selezionata (se ancora presente nella playlist). Premi `p` o `Spazio` per iniziare ad ascoltare.
@@ -294,7 +341,8 @@ http://icestreaming.rai.it/1.mp3
 
 | Tasto | Azione |
 |-------|--------|
-| `↑` `↓` | Seleziona stazione (nella vista filtrata) |
+| `↑` `↓` · rotella | Seleziona stazione (nella vista filtrata) |
+| `Shift`+`↑` `↓` | Riordina la stazione nella playlist |
 | `PgUp` `PgDn` | Salta di 5 stazioni |
 | `Home` `End` | Prima / ultima stazione visibile |
 | `p` · `Spazio` · `Invio` | Play / Pausa reale |
@@ -313,12 +361,18 @@ http://icestreaming.rai.it/1.mp3
 | `u` | Annulla l'ultima rimozione (entro 15 secondi) |
 | `/` | Ricerca nel M3U locale |
 | `e` | Cicla i preset equalizzatore |
+| `T` | Cambia tema colori |
+| `z` | Sleep timer |
+| `A` | Riconnessione automatica ON/OFF |
+| `a` · `E` | Aggiungi / modifica stazione |
+| `o` · `O` | Cambia file M3U · cambia output audio |
+| `C` | Verifica lo stato degli stream |
 | `?` | Schermata aiuto |
 | `b` | Apre la ricerca RadioBrowser.info |
-| `r` | Avvia / ferma registrazione *(richiede ffmpeg)* |
+| `r` | Avvia / ferma registrazione, con file `.cue` *(richiede ffmpeg)* |
 | `t` | Notifiche cambio brano ON/OFF |
 | `l` | Log su file ON/OFF |
-| `h` | Cronologia brani |
+| `h` | Cronologia brani (`Invio` sintonizza la stazione del brano, `/` filtra) |
 | `s` | Esporta la cronologia in JSON |
 | `Esc` | Chiude gli overlay o rimuove i filtri attivi |
 | `q` | Esci |
@@ -327,10 +381,12 @@ http://icestreaming.rai.it/1.mp3
 
 | Tasto | Azione |
 |-------|--------|
-| *(digita)* | Filtra le stazioni, evidenziando il testo che combacia |
-| `↑` `↓` | Naviga tra le stazioni |
+| *(digita)* | Filtra le stazioni; sotto compaiono anche i risultati online di RadioBrowser |
+| `↑` `↓` | Naviga tra i risultati |
+| `Invio` | Ascolta la stazione selezionata |
+| `Tab` | Aggiunge al M3U una stazione trovata online |
 | `⌫` | Cancella l'ultimo carattere |
-| `Invio` · `Esc` | Esci dalla ricerca |
+| `Esc` | Chiude la ricerca |
 
 ### Ricerca RadioBrowser (`b`)
 
@@ -339,6 +395,7 @@ http://icestreaming.rai.it/1.mp3
 | *(digita)* | Cerca — automatica dopo 0,3 s |
 | `↑` `↓` | Naviga tra i risultati |
 | `PgUp` `PgDn` | Salta di 10 risultati |
+| `F1` `F2` `F3` | Ordina per voti / click / trend |
 | `Tab` | Carica altri 20 risultati |
 | `Invio` | Aggiunge la stazione al M3U |
 | `p` | Anteprima / ferma (toggle sulla stessa stazione) |
@@ -385,28 +442,7 @@ I file `radioplayer.log` e `history.json` risiedono nella stessa directory di co
 
 ## 🔧 Dipendenze
 
-### Python (`pip`)
-
-| Pacchetto | Versione | Uso |
-|-----------|----------|-----|
-| [`rich`](https://github.com/Textualize/rich) | ≥ 13.7 | Interfaccia TUI |
-| [`requests`](https://requests.readthedocs.io) | ≥ 2.31 | Metadati ICY e API RadioBrowser |
-| [`pystray`](https://github.com/moses-palmer/pystray) | ≥ 0.19.5 | Icona system tray |
-| [`Pillow`](https://python-pillow.org) | ≥ 10.0 | Immagine icona tray |
-| [`python-xlib`](https://github.com/python-xlib/python-xlib) | ≥ 0.33 | Backend Xorg del tray (solo Linux) |
-
-```bash
-pip3 install -r requirements.txt
-```
-
-### Sistema
-
-| Strumento | Necessario | Uso |
-|-----------|-----------|-----|
-| `mpv` | ✅ Obbligatorio | Engine di riproduzione audio |
-| `ffmpeg` | ⬜ Opzionale | Registrazione stream (`r`) |
-| `libnotify` | ⬜ Opzionale | Notifiche desktop su Linux |
-| `pywin32` + `win10toast` | ⬜ Opzionale | Notifiche Toast su Windows |
+Il binario Go è statico: non servono runtime o librerie da installare. A runtime servono solo gli strumenti elencati in [Installazione](#-installazione) (`mpv` obbligatorio, `ffmpeg` e `notify-send` opzionali).
 
 ---
 
@@ -446,25 +482,7 @@ ffmpeg -version      # deve rispondere con la versione
 
 ### L'icona del system tray non appare (Linux)
 
-Verifica che `pystray` sia importabile:
-
-```bash
-python3 -c "import pystray; print(pystray.Icon.__module__)"
-```
-
-Se fallisce, installa i pacchetti:
-
-```bash
-# Arch / Manjaro
-sudo pacman -S python-pystray python-pillow python-xlib
-
-# Debian / Ubuntu
-sudo apt install python3-pystray python3-pil python3-xlib
-```
-
-Su GNOME potrebbe servire l'estensione **AppIndicator**; su XFCE abilita il
-plugin **Status Tray** nel pannello. Se la barra non è disponibile il player
-mostra un avviso all'avvio e continua a funzionare normalmente in terminale.
+L'icona usa il protocollo StatusNotifierItem (D-Bus). Su GNOME serve l'estensione **AppIndicator**; su XFCE abilita il plugin **Status Tray** nel pannello. Se la barra non è disponibile il player continua a funzionare in terminale; puoi disattivare il tray con `--no-tray`.
 
 ### Notifiche non appaiono (Linux)
 
@@ -488,10 +506,7 @@ Usa un terminale che supporta le sequenze ANSI (qualsiasi terminale moderno). Ev
 ## 🧪 Sviluppo e test
 
 ```bash
-pip install -e ".[dev]"     # o: pip install -r requirements.txt + pytest
-pytest                      # 91 test (parser M3U, modelli, config, player, UI, IPC, API)
-ruff check radioplayer tests
-pyright
+make test       # go vet (linux/windows/freebsd) + go test -race ./...
 ```
 
 ---
@@ -536,7 +551,7 @@ Per bug e richieste di funzionalità usa la sezione [Issues](https://github.com/
 
 🎵 **Buon ascolto!** 🎵
 
-*Fatto con ❤️ e Python*
+*Fatto con ❤️ e Go*
 
 </div>
 

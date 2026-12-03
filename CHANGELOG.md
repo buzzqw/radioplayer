@@ -2,6 +2,13 @@
 
 ## Non rilasciato
 
+### Migrazione a Go
+
+- Il progetto è stato riscritto in Go (singolo binario statico, TUI Bubble Tea).
+  L'ultima versione Python (3.1.0) resta consultabile sul branch
+  `archive/python` e sul tag `v3.1.0-python`. Le voci seguenti e quelle
+  precedenti si riferiscono alla versione Python.
+
 ### Correzioni
 
 - UI: `pending_updates` ora è protetto da un lock e azzerato con snapshot
