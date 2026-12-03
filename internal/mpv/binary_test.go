@@ -7,7 +7,7 @@ import (
 )
 
 func TestResolveBinaryOverride(t *testing.T) {
-	if got := resolveBinary("/opt/custom/mpv", "/x/radioplayer", "linux"); got != "/opt/custom/mpv" {
+	if got := resolveBinary("/opt/custom/mpv", "/x/radioplayer", "", "linux"); got != "/opt/custom/mpv" {
 		t.Fatalf("override ignored: %q", got)
 	}
 }
@@ -19,7 +19,7 @@ func TestResolveBinaryNextToExecutable(t *testing.T) {
 	if err := os.WriteFile(mpv, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveBinary("", exe, "windows"); got != mpv {
+	if got := resolveBinary("", exe, "", "windows"); got != mpv {
 		t.Fatalf("got %q, want %q", got, mpv)
 	}
 }
@@ -33,7 +33,7 @@ func TestResolveBinarySubdir(t *testing.T) {
 	if err := os.WriteFile(mpv, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveBinary("", filepath.Join(dir, "radioplayer"), "linux"); got != mpv {
+	if got := resolveBinary("", filepath.Join(dir, "radioplayer"), "", "linux"); got != mpv {
 		t.Fatalf("got %q, want %q", got, mpv)
 	}
 }
@@ -43,8 +43,19 @@ func TestResolveBinaryIgnoresDirectory(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "mpv"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got := resolveBinary("", filepath.Join(dir, "radioplayer"), "linux")
+	got := resolveBinary("", filepath.Join(dir, "radioplayer"), "", "linux")
 	if got == filepath.Join(dir, "mpv") {
 		t.Fatalf("directory chosen as binary: %q", got)
+	}
+}
+
+func TestResolveBinaryManagedDir(t *testing.T) {
+	exeDir, managed := t.TempDir(), t.TempDir()
+	mpv := filepath.Join(managed, "mpv.exe")
+	if err := os.WriteFile(mpv, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveBinary("", filepath.Join(exeDir, "radioplayer.exe"), managed, "windows"); got != mpv {
+		t.Fatalf("got %q, want %q", got, mpv)
 	}
 }

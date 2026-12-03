@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -279,6 +280,8 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		_, _ = fmt.Fprintln(out, "❌ Radio Player richiede un terminale interattivo (TTY)")
 		return 1
 	}
+
+	ensureMPV(runtime.GOOS, true, in, out)
 
 	rp, err := player.New(player.Options{
 		AudioDevice:   opts.ao,

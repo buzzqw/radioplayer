@@ -19,19 +19,25 @@ var (
 // Binary returns the mpv executable to run. Lookup order:
 //  1. $RADIOPLAYER_MPV
 //  2. next to the radioplayer executable (bundled build, e.g. the Windows zip)
-//  3. the PATH
+//  3. ManagedDir (mpv downloaded by radioplayer itself)
+//  4. the PATH
 //
 // If nothing is found it returns "mpv" so the caller reports a normal
 // "not found" error.
 func Binary() string {
 	binaryOnce.Do(func() {
 		exe, _ := os.Executable()
-		binaryPath = resolveBinary(os.Getenv(EnvBinary), exe, runtime.GOOS)
+		binaryPath = resolveBinary(os.Getenv(EnvBinary), exe, ManagedDir(), runtime.GOOS)
 	})
 	return binaryPath
 }
 
-func resolveBinary(override, exePath, goos string) string {
+// ResetBinary forgets the cached lookup, e.g. after downloading mpv.
+func ResetBinary() {
+	binaryOnce = sync.Once{}
+}
+
+func resolveBinary(override, exePath, managedDir, goos string) string {
 	if override != "" {
 		return override
 	}
@@ -39,15 +45,17 @@ func resolveBinary(override, exePath, goos string) string {
 	if goos == "windows" {
 		name = "mpv.exe"
 	}
+	var cands []string
 	if exePath != "" {
 		dir := filepath.Dir(exePath)
-		for _, cand := range []string{
-			filepath.Join(dir, name),
-			filepath.Join(dir, "mpv", name),
-		} {
-			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-				return cand
-			}
+		cands = append(cands, filepath.Join(dir, name), filepath.Join(dir, "mpv", name))
+	}
+	if managedDir != "" {
+		cands = append(cands, filepath.Join(managedDir, name))
+	}
+	for _, cand := range cands {
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
 		}
 	}
 	if p, err := exec.LookPath("mpv"); err == nil {

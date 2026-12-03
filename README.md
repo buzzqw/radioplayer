@@ -277,7 +277,9 @@ sudo pkg install mpv ffmpeg
 
 Scarica `radioplayer-windows-amd64.zip` dalla pagina [Releases](https://github.com/buzzqw/radioplayer/releases), estrailo ed esegui `radioplayer.exe`: lo zip include già **`mpv.exe`**, quindi non serve installare nulla. Per usare un altro mpv imposta la variabile d'ambiente `RADIOPLAYER_MPV` con il percorso dell'eseguibile.
 
-Il player cerca mpv, in ordine: `RADIOPLAYER_MPV`, la cartella di `radioplayer` (anche in una sottocartella `mpv/`), il `PATH`. La registrazione con `ffmpeg` resta opzionale e richiede ffmpeg nel `PATH`; senza, si usa `stream-record` di mpv.
+Se mpv non viene trovato (per esempio hai scaricato solo `radioplayer.exe`), all'avvio il programma te lo segnala e **propone di scaricarlo** (~34 MB): la build è fissata e viene verificata con SHA-256 prima dell'installazione in `%APPDATA%\radioplayer\mpv`.
+
+Il player cerca mpv, in ordine: `RADIOPLAYER_MPV`, la cartella di `radioplayer` (anche in una sottocartella `mpv/`), la cartella `mpv` nella configurazione (quella del download automatico), il `PATH`. La registrazione con `ffmpeg` resta opzionale e richiede ffmpeg nel `PATH`; senza, si usa `stream-record` di mpv.
 
 ### Compilazione
 
