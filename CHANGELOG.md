@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.0.5 — 2026-12-03
+
+### Novità
+
+- `--check-update`: controlla su GitHub se esiste una release più recente
+  (solo su richiesta, nessuna chiamata automatica all'avvio).
+- `--remove-shortcut`: rimuove il collegamento creato nel menu.
+
+### Correzioni
+
+- Registrazione: ffmpeg viene fermato inviando `q` sullo stdin, così su
+  Windows chiude correttamente il file (prima veniva terminato a forza dopo
+  2 secondi); attesa massima di 5 secondi.
+- Registrazione: per sorgenti http(s) ffmpeg può usare solo protocolli di rete
+  (`-protocol_whitelist`), quindi una playlist HLS ostile non può far leggere
+  file locali; log di ffmpeg ridotti agli errori.
+
+### Qualità
+
+- Codice formattato con `gofmt`; la CI ora controlla la formattazione ed esegue
+  `govulncheck` sulle dipendenze.
+
 ## 4.0.4 — 2026-12-03
 
 Revisione di sicurezza e robustezza.

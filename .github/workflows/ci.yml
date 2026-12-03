@@ -17,8 +17,14 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Formattazione (gofmt)
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
       - name: Vet and test
         run: make test
+
+      - name: Vulnerabilità (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
       - name: Build release binaries
         run: make all

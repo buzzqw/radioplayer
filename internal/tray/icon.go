@@ -113,8 +113,8 @@ func wrapPNGAsICO(pngData []byte, width, height int) []byte {
 	}
 	buf.WriteByte(w)
 	buf.WriteByte(h)
-	buf.WriteByte(0) // color palette
-	buf.WriteByte(0) // reserved
+	buf.WriteByte(0)                                                  // color palette
+	buf.WriteByte(0)                                                  // reserved
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))            // color planes
 	_ = binary.Write(&buf, binary.LittleEndian, uint16(32))           // bits per pixel
 	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(pngData))) // size

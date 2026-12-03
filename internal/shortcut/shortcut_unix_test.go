@@ -72,3 +72,20 @@ func TestIsTemporaryBinary(t *testing.T) {
 		t.Fatal("installed binary flagged as temporary")
 	}
 }
+
+func TestRemoveDeletesEntry(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_DIRS", t.TempDir())
+	if err := Remove(); err != nil {
+		t.Fatalf("Remove on empty dir: %v", err)
+	}
+	if err := Create("/usr/bin/radioplayer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if Exists() {
+		t.Fatal("entry still present after Remove")
+	}
+}

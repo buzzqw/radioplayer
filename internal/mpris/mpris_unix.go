@@ -258,6 +258,6 @@ func (p *mediaPlayerPlayer) Play() *dbus.Error {
 	}
 	return nil
 }
-func (p *mediaPlayerPlayer) MPRISSeek(_ int64) *dbus.Error                { return nil }
+func (p *mediaPlayerPlayer) MPRISSeek(_ int64) *dbus.Error                      { return nil }
 func (p *mediaPlayerPlayer) SetPosition(_ dbus.ObjectPath, _ int64) *dbus.Error { return nil }
-func (p *mediaPlayerPlayer) OpenUri(_ string) *dbus.Error                     { return nil }
+func (p *mediaPlayerPlayer) OpenUri(_ string) *dbus.Error                       { return nil }

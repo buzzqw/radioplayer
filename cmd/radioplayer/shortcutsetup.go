@@ -17,6 +17,7 @@ var (
 	shortcutExistsFn    = shortcut.Exists
 	shortcutCreateFn    = shortcut.Create
 	shortcutPathFn      = shortcut.Path
+	shortcutRemoveFn    = shortcut.Remove
 	exePathFn           = shortcut.ExePath
 )
 

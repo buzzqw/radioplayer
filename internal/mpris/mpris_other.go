@@ -26,6 +26,6 @@ type State struct {
 // Service is a no-op stub on platforms without MPRIS2 D-Bus.
 type Service struct{}
 
-func New(_ Actions) *Service { return &Service{} }
+func New(_ Actions) *Service      { return &Service{} }
 func (s *Service) Update(_ State) {}
 func (s *Service) Close()         {}

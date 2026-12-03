@@ -152,3 +152,16 @@ func TestInstallShortcutFlag(t *testing.T) {
 		t.Fatalf("code=%d created=%d out=%q", code, f.created, out.String())
 	}
 }
+
+func TestRemoveShortcutFlag(t *testing.T) {
+	f := newFake()
+	stubShortcut(t, f)
+	removed := 0
+	old := shortcutRemoveFn
+	t.Cleanup(func() { shortcutRemoveFn = old })
+	shortcutRemoveFn = func() error { removed++; return nil }
+	var out bytes.Buffer
+	if code := run([]string{"--remove-shortcut"}, strings.NewReader(""), &out); code != 0 || removed != 1 {
+		t.Fatalf("code=%d removed=%d out=%q", code, removed, out.String())
+	}
+}

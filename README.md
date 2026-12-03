@@ -315,6 +315,8 @@ radioplayer                        # auto-rileva i .m3u nella cartella corrente
 radioplayer --last                 # riprende l'ultima playlist usata
 radioplayer --choose               # mostra sempre la scelta della playlist
 radioplayer --install-shortcut     # crea il collegamento nel menu ed esce
+radioplayer --remove-shortcut      # rimuove il collegamento dal menu ed esce
+radioplayer --check-update         # controlla se esiste una versione più recente
 radioplayer --list stations.m3u    # solo elenco stazioni
 radioplayer --version
 radioplayer --help

@@ -41,6 +41,14 @@ const lnkScript = `$s = (New-Object -ComObject WScript.Shell).CreateShortcut($en
 	`$s.Description = 'Lettore di stazioni radio M3U';` +
 	`$s.Save()`
 
+// Remove deletes the Start Menu shortcut. A missing file is not an error.
+func Remove() error {
+	if err := os.Remove(Path()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 // Create writes the Start Menu shortcut pointing at exe.
 func Create(exe string) error {
 	ico := filepath.Join(config.GetConfigDir(), "radioplayer.ico")

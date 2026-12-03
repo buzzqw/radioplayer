@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/buzzqw/radioplayer/internal/models"
 	"github.com/buzzqw/radioplayer/internal/player"
 	"github.com/buzzqw/radioplayer/internal/ui"
+	"github.com/buzzqw/radioplayer/internal/update"
 	"github.com/mattn/go-isatty"
 )
 
@@ -26,6 +28,8 @@ type cliOptions struct {
 	fileArg         string
 	version         bool
 	installShortcut bool
+	removeShortcut  bool
+	checkUpdate     bool
 	noTray          bool
 	noColor         bool
 	volume          *int
@@ -78,6 +82,8 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 
 	fs.BoolVar(&opts.version, "version", false, "mostra la versione ed esce")
 	fs.BoolVar(&opts.installShortcut, "install-shortcut", false, "crea il collegamento nel menu delle applicazioni ed esce")
+	fs.BoolVar(&opts.removeShortcut, "remove-shortcut", false, "rimuove il collegamento dal menu delle applicazioni ed esce")
+	fs.BoolVar(&opts.checkUpdate, "check-update", false, "controlla se esiste una versione più recente ed esce")
 	fs.BoolVar(&opts.noTray, "no-tray", false, "disabilita l'icona nel system tray")
 	fs.BoolVar(&opts.noColor, "no-color", false, "disabilita i colori (anche NO_COLOR)")
 	fs.Func("volume", "volume iniziale (0-100)", func(s string) error {
@@ -106,6 +112,8 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 		_, _ = fmt.Fprintf(out, "Radio Player M3U - lettore radio da terminale\n\nOpzioni:\n")
 		_, _ = fmt.Fprintf(out, "  --version        mostra la versione ed esce\n")
 		_, _ = fmt.Fprintf(out, "  --install-shortcut  crea il collegamento nel menu delle applicazioni ed esce\n")
+		_, _ = fmt.Fprintf(out, "  --remove-shortcut   rimuove il collegamento dal menu delle applicazioni ed esce\n")
+		_, _ = fmt.Fprintf(out, "  --check-update      controlla se esiste una versione più recente ed esce\n")
 		_, _ = fmt.Fprintf(out, "  --no-tray        disabilita l'icona nel system tray\n")
 		_, _ = fmt.Fprintf(out, "  --no-color       disabilita i colori (anche NO_COLOR)\n")
 		_, _ = fmt.Fprintf(out, "  --volume 0-100   volume iniziale\n")
@@ -262,6 +270,10 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		return 0
 	}
 
+	if opts.checkUpdate {
+		return checkUpdate(out)
+	}
+
 	if opts.installShortcut {
 		if !shortcutSupportedFn() {
 			_, _ = fmt.Fprintln(out, "❌ Collegamenti nel menu non supportati su questa piattaforma")
@@ -270,6 +282,19 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		if !createShortcut(out) {
 			return 1
 		}
+		return 0
+	}
+
+	if opts.removeShortcut {
+		if !shortcutSupportedFn() {
+			_, _ = fmt.Fprintln(out, "❌ Collegamenti nel menu non supportati su questa piattaforma")
+			return 1
+		}
+		if err := shortcutRemoveFn(); err != nil {
+			_, _ = fmt.Fprintf(out, "❌ Collegamento non rimosso: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintln(out, "✅ Collegamento rimosso")
 		return 0
 	}
 
@@ -364,4 +389,25 @@ func (o cliOptions) UseTrayEnabled() bool {
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout))
+}
+
+// latestReleaseFn is replaced in tests.
+var latestReleaseFn = func() (update.Release, error) {
+	return update.Latest(context.Background(), update.LatestURL)
+}
+
+func checkUpdate(out io.Writer) int {
+	r, err := latestReleaseFn()
+	if err != nil {
+		_, _ = fmt.Fprintf(out, "❌ Controllo aggiornamenti fallito: %v\n", err)
+		return 1
+	}
+	if update.Newer(r.Tag, models.Version) {
+		_, _ = fmt.Fprintf(out, "⬆️  Disponibile la versione %s (installata: %s)\n   %s\n", r.Tag, models.Version, r.URL)
+	} else if !update.Comparable(models.Version) {
+		_, _ = fmt.Fprintf(out, "ℹ️  Build di sviluppo (%s): l'ultima release è %s\n   %s\n", models.Version, r.Tag, r.URL)
+	} else {
+		_, _ = fmt.Fprintf(out, "✅ Sei aggiornato (versione %s, ultima release %s)\n", models.Version, r.Tag)
+	}
+	return 0
 }

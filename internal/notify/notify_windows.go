@@ -76,10 +76,10 @@ type notifyIconDataW struct {
 }
 
 var (
-	notifyMu    sync.Mutex
-	classReg    sync.Once
-	className   *uint16
-	wndProcPtr  uintptr
+	notifyMu   sync.Mutex
+	classReg   sync.Once
+	className  *uint16
+	wndProcPtr uintptr
 )
 
 func copyUTF16(dst []uint16, s string) {

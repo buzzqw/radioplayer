@@ -52,6 +52,17 @@ func Exists() bool {
 	return false
 }
 
+// Remove deletes the menu entry and its icon. Missing files are not an error.
+func Remove() error {
+	iconPath := filepath.Join(dataHome(), "icons", "hicolor", "64x64", "apps", "radioplayer.png")
+	for _, p := range []string{Path(), iconPath} {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Create writes the .desktop entry (and its icon) pointing at exe.
 func Create(exe string) error {
 	iconPath := filepath.Join(dataHome(), "icons", "hicolor", "64x64", "apps", "radioplayer.png")

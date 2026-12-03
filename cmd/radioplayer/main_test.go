@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/buzzqw/radioplayer/internal/config"
+	"github.com/buzzqw/radioplayer/internal/models"
+	"github.com/buzzqw/radioplayer/internal/update"
 )
 
 func TestVersionAndHelp(t *testing.T) {
@@ -78,5 +81,35 @@ func TestResolveM3ULastAndChoice(t *testing.T) {
 	got = resolveM3UFile("", false, true, strings.NewReader(""), &out)
 	if got != second {
 		t.Fatalf("expected --last to return %s, got %s", second, got)
+	}
+}
+
+func TestCheckUpdate(t *testing.T) {
+	old, oldV := latestReleaseFn, models.Version
+	t.Cleanup(func() { latestReleaseFn, models.Version = old, oldV })
+	models.Version = "4.0.4"
+
+	latestReleaseFn = func() (update.Release, error) { return update.Release{Tag: "v4.1.0", URL: "https://x/rel"}, nil }
+	var out bytes.Buffer
+	if code := run([]string{"--check-update"}, strings.NewReader(""), &out); code != 0 || !strings.Contains(out.String(), "v4.1.0") || !strings.Contains(out.String(), "https://x/rel") {
+		t.Fatalf("code=%d out=%q", code, out.String())
+	}
+
+	latestReleaseFn = func() (update.Release, error) { return update.Release{Tag: "v4.0.4"}, nil }
+	out.Reset()
+	if code := run([]string{"--check-update"}, strings.NewReader(""), &out); code != 0 || !strings.Contains(out.String(), "aggiornato") {
+		t.Fatalf("code=%d out=%q", code, out.String())
+	}
+
+	models.Version = "dev"
+	out.Reset()
+	if code := run([]string{"--check-update"}, strings.NewReader(""), &out); code != 0 || strings.Contains(out.String(), "aggiornato") {
+		t.Fatalf("dev build must not claim to be up to date: code=%d out=%q", code, out.String())
+	}
+
+	latestReleaseFn = func() (update.Release, error) { return update.Release{}, errors.New("rete assente") }
+	out.Reset()
+	if code := run([]string{"--check-update"}, strings.NewReader(""), &out); code != 1 {
+		t.Fatalf("code=%d", code)
 	}
 }

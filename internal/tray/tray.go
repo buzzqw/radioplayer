@@ -266,13 +266,13 @@ func (m *Manager) handleClicks() {
 }
 
 type renderedTrayState struct {
-	iconKey     uint8
-	tooltip     string
-	station     string
-	song        string
-	playTitle   string
-	muted       bool
-	volume      int
+	iconKey   uint8
+	tooltip   string
+	station   string
+	song      string
+	playTitle string
+	muted     bool
+	volume    int
 }
 
 func (m *Manager) refresh() {

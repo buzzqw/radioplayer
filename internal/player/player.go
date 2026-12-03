@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -175,13 +176,14 @@ type RadioPlayer struct {
 	AutoReconnect     bool
 	reconnectAttempts int
 
-	IsRecording      bool
-	recordingCmd     *exec.Cmd
-	recordingWaitCh  chan error
-	recordingFile    string
-	recordingViaMPV  bool
-	recStartTime     time.Time
-	recCueTracks     []cueTrack
+	IsRecording     bool
+	recordingCmd    *exec.Cmd
+	recordingStdin  io.WriteCloser
+	recordingWaitCh chan error
+	recordingFile   string
+	recordingViaMPV bool
+	recStartTime    time.Time
+	recCueTracks    []cueTrack
 
 	LoggingEnabled bool
 
@@ -217,8 +219,8 @@ type RadioPlayer struct {
 	Favorites         map[string]bool
 	ShowFavoritesOnly bool
 
-	LocalSearchMode  bool
-	LocalSearchQuery string
+	LocalSearchMode   bool
+	LocalSearchQuery  string
 	inlineDiscoveries []models.RadioStation
 	InlineSelectedIdx int
 	inlineLoading     bool
@@ -1254,7 +1256,10 @@ func (p *RadioPlayer) StartRecording() {
 	}
 	recFile := fmt.Sprintf("recording_%s_%s%s", clean, ts, ext)
 
-	cmd := exec.Command("ffmpeg", "-i", streamURL, "-c", "copy", "-y", recFile)
+	cmd := exec.Command("ffmpeg", ffmpegRecordArgs(streamURL, recFile)...)
+	// ffmpeg is stopped by sending "q" on stdin: unlike a signal this also
+	// works on Windows and lets ffmpeg finalize the file.
+	stdin, _ := cmd.StdinPipe()
 	if err := cmd.Start(); err != nil {
 		if !p.startMPVRecording(recFile) {
 			p.ShowTempMessage("❌ ffmpeg non installato")
@@ -1283,6 +1288,7 @@ func (p *RadioPlayer) StartRecording() {
 
 	p.mu.Lock()
 	p.recordingCmd = cmd
+	p.recordingStdin = stdin
 	p.recordingWaitCh = waitCh
 	p.recordingFile = recFile
 	p.recordingViaMPV = false
@@ -1338,6 +1344,7 @@ func (p *RadioPlayer) StopRecording() {
 	}
 	viaMPV := p.recordingViaMPV
 	cmd := p.recordingCmd
+	stdin := p.recordingStdin
 	waitCh := p.recordingWaitCh
 	recFile := p.recordingFile
 	stationName := p.playingStationNameLocked()
@@ -1345,6 +1352,7 @@ func (p *RadioPlayer) StopRecording() {
 	copy(cueTracks, p.recCueTracks)
 	p.recordingViaMPV = false
 	p.recordingCmd = nil
+	p.recordingStdin = nil
 	p.recordingWaitCh = nil
 	p.IsRecording = false
 	p.recordingFile = ""
@@ -1355,11 +1363,16 @@ func (p *RadioPlayer) StopRecording() {
 		p.mpvController.IPC.SetProperty("stream-record", "")
 		time.Sleep(500 * time.Millisecond)
 	} else if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Signal(os.Interrupt)
+		if stdin != nil {
+			_, _ = io.WriteString(stdin, "q")
+			_ = stdin.Close()
+		} else {
+			_ = cmd.Process.Signal(os.Interrupt)
+		}
 		if waitCh != nil {
 			select {
 			case <-waitCh:
-			case <-time.After(2 * time.Second):
+			case <-time.After(5 * time.Second):
 				_ = cmd.Process.Kill()
 				<-waitCh
 			}
@@ -2282,6 +2295,7 @@ func (p *RadioPlayer) statsMonitorLoop(gen uint64, stopCh <-chan struct{}) {
 			case <-p.recordingWaitCh:
 				p.IsRecording = false
 				p.recordingCmd = nil
+				p.recordingStdin = nil
 				p.recordingWaitCh = nil
 				p.showTempMessageLocked("❌ Registrazione interrotta (ffmpeg)")
 			default:
@@ -2686,4 +2700,15 @@ func (p *RadioPlayer) Snapshot() Snapshot {
 		RecentHistory:       recentHist,
 		Color:               p.Options.Color,
 	}
+}
+
+// ffmpegRecordArgs builds the ffmpeg command line to copy a stream to file.
+// For http(s) sources only network protocols are allowed, so a hostile HLS
+// playlist cannot make ffmpeg read local files into the recording.
+func ffmpegRecordArgs(streamURL, file string) []string {
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if low := strings.ToLower(streamURL); strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+		args = append(args, "-protocol_whitelist", "http,https,tcp,tls,crypto")
+	}
+	return append(args, "-i", streamURL, "-c", "copy", "-y", file)
 }
