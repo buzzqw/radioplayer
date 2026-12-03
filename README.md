@@ -509,6 +509,17 @@ Usa un terminale che supporta le sequenze ANSI (qualsiasi terminale moderno). Ev
 make test       # go vet (linux/windows/freebsd) + go test -race ./...
 ```
 
+### Versioni e release
+
+Ogni commit riceve automaticamente un tag di versione (`vX.Y.Z`, patch +1) tramite l'hook `.githooks/post-commit`. Per attivarlo dopo il clone:
+
+```bash
+make hooks      # core.hooksPath=.githooks e push.followTags=true
+make version    # versione corrente derivata da git describe
+```
+
+Con `git push` i tag partono insieme ai commit e il workflow `Release` pubblica su GitHub una release con i binari e `SHA256SUMS`. La versione mostrata da `--version` viene iniettata in fase di build dal tag. Per saltare il tag di un singolo commit usa `git -c core.hooksPath=/dev/null commit ...`.
+
 ---
 
 ## 📜 Licenza

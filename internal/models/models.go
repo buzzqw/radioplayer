@@ -6,10 +6,13 @@ import (
 )
 
 const (
-	Version = "3.1.0"
 	Author  = "Andres Zanzani <azanzani@gmail.com>"
 	License = "GPL v3"
 )
+
+// Version is the application version. It is overridden at build time from
+// the latest git tag (see the Makefile: -ldflags "-X .../models.Version=...").
+var Version = "dev"
 
 // RadioStation represents a radio station with extended M3U metadata.
 type RadioStation struct {

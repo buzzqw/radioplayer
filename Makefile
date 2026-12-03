@@ -1,10 +1,23 @@
 APP := radioplayer
 PKG := ./cmd/radioplayer
-LDFLAGS := -s -w
+# Versione: ultimo tag vX.Y.Z (con suffisso -N-gSHA se ci sono commit successivi).
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-python' 2>/dev/null | sed 's/^v//')
+ifeq ($(VERSION),)
+VERSION := dev
+endif
+LDFLAGS := -s -w -X github.com/buzzqw/radioplayer/internal/models.Version=$(VERSION)
 
-.PHONY: all all-arm64 test build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
+.PHONY: hooks version all all-arm64 test build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
 
 all: build-linux build-windows build-freebsd build-linux-arm64 build-freebsd-arm64
+
+hooks:
+	git config core.hooksPath .githooks
+	git config push.followTags true
+	@echo "Hook attivati: ogni commit crea un tag di versione (.githooks/post-commit)"
+
+version:
+	@echo $(VERSION)
 
 test:
 	go vet ./...

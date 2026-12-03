@@ -29,7 +29,7 @@ var baseURLs = []string{
 	"https://nl1.api.radio-browser.info/json",
 }
 
-const userAgent = "RadioPlayerM3U/" + models.Version + " azanzani@gmail.com"
+var userAgent = "RadioPlayerM3U/" + models.Version
 
 type cacheKey struct {
 	query  string
