@@ -55,6 +55,38 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	}
 }
 
+func TestUpdateConfig(t *testing.T) {
+	def := DefaultConfig()
+	if !def.CheckUpdates {
+		t.Fatal("check_updates deve essere attivo di default")
+	}
+
+	cfg := SanitizeConfig(map[string]any{
+		"check_updates":     false,
+		"last_update_check": float64(1700000000),
+		"skipped_version":   " v9.0.0 ",
+	})
+	if cfg.CheckUpdates {
+		t.Fatal("check_updates false non rispettato")
+	}
+	if cfg.LastUpdateCheck != 1700000000 {
+		t.Fatalf("last_update_check = %d", cfg.LastUpdateCheck)
+	}
+	if cfg.SkippedVersion != "v9.0.0" {
+		t.Fatalf("skipped_version = %q", cfg.SkippedVersion)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg.Volume = 42
+	if err := SaveConfigTo(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded := LoadConfigFrom(path)
+	if loaded.CheckUpdates || loaded.LastUpdateCheck != 1700000000 || loaded.SkippedVersion != "v9.0.0" {
+		t.Fatalf("round-trip: %+v", loaded)
+	}
+}
+
 func TestGetConfigDirForOS(t *testing.T) {
 	win := getConfigDirForOS("windows", func(k string) string {
 		if k == "APPDATA" {

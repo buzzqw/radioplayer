@@ -34,6 +34,7 @@ type Options struct {
 	StrictTLS     bool
 	InitialVolume *int
 	Debug         bool
+	NoUpdateCheck bool
 }
 
 // VisibleEntry pairs a global station index with its RadioStation.
@@ -135,6 +136,15 @@ type Snapshot struct {
 	EqPresetName        string
 	Theme               string
 	AutoReconnect       bool
+	UpdateAvailable     bool
+	UpdateVersion       string
+	ShowUpdateOverlay   bool
+	UpdateSelectedIdx   int
+	UpdateBusy          bool
+	UpdateProgress      int
+	UpdateStatus        string
+	UpdateError         string
+	UpdateDone          bool
 	SleepRemaining      time.Duration
 	PendingDelete       bool
 	HealthStatus        map[string]string
@@ -252,6 +262,23 @@ type RadioPlayer struct {
 	EqPresetIdx     int
 	ShowHelpOverlay bool
 	Theme           string
+
+	CheckUpdates    bool
+	LastUpdateCheck int64
+	SkippedVersion  string
+
+	UpdateAvailable   bool
+	UpdateVersion     string
+	UpdateURL         string
+	updateAssetURL    string
+	updateSumsURL     string
+	ShowUpdateOverlay bool
+	UpdateSelectedIdx int
+	UpdateBusy        bool
+	UpdateProgress    int
+	UpdateStatus      string
+	UpdateError       string
+	UpdateDone        bool
 
 	showPlaylistOverlay bool
 	playlistChoices     []string
@@ -379,6 +406,7 @@ func New(opts Options) (*RadioPlayer, error) {
 	}
 
 	logging.Default().Info("Inizializzato RadioPlayer (Go BubbleTea UI)")
+	p.maybeCheckUpdates()
 	return p, nil
 }
 
@@ -459,6 +487,9 @@ func (p *RadioPlayer) loadUserConfig() {
 	if cfg.Theme != "" {
 		p.Theme = cfg.Theme
 	}
+	p.CheckUpdates = cfg.CheckUpdates
+	p.LastUpdateCheck = cfg.LastUpdateCheck
+	p.SkippedVersion = cfg.SkippedVersion
 }
 
 func (p *RadioPlayer) SaveUserConfig() {
@@ -492,17 +523,20 @@ func (p *RadioPlayer) SaveUserConfig() {
 		groupPtr = &s
 	}
 	cfg := config.Config{
-		Volume:         p.State.Volume,
-		ShowSongPopups: p.State.ShowSongPopups,
-		LoggingEnabled: p.LoggingEnabled,
-		AutoReconnect:  p.AutoReconnect,
-		LastM3U:        m3uPtr,
-		LastStation:    lastStPtr,
-		Favorites:      favs,
-		FavoritesOnly:  p.ShowFavoritesOnly,
-		GroupFilter:    groupPtr,
-		EqPresetIdx:    p.EqPresetIdx,
-		Theme:          p.Theme,
+		Volume:          p.State.Volume,
+		ShowSongPopups:  p.State.ShowSongPopups,
+		LoggingEnabled:  p.LoggingEnabled,
+		AutoReconnect:   p.AutoReconnect,
+		LastM3U:         m3uPtr,
+		LastStation:     lastStPtr,
+		Favorites:       favs,
+		FavoritesOnly:   p.ShowFavoritesOnly,
+		GroupFilter:     groupPtr,
+		EqPresetIdx:     p.EqPresetIdx,
+		Theme:           p.Theme,
+		CheckUpdates:    p.CheckUpdates,
+		LastUpdateCheck: p.LastUpdateCheck,
+		SkippedVersion:  p.SkippedVersion,
 		// Not owned by the player: keep whatever the CLI stored.
 		ShortcutPrompt: config.LoadConfig().ShortcutPrompt,
 	}
@@ -2691,6 +2725,15 @@ func (p *RadioPlayer) Snapshot() Snapshot {
 		EqPresetName:        eqName,
 		Theme:               p.Theme,
 		AutoReconnect:       p.AutoReconnect,
+		UpdateAvailable:     p.UpdateAvailable,
+		UpdateVersion:       p.UpdateVersion,
+		ShowUpdateOverlay:   p.ShowUpdateOverlay,
+		UpdateSelectedIdx:   p.UpdateSelectedIdx,
+		UpdateBusy:          p.UpdateBusy,
+		UpdateProgress:      p.UpdateProgress,
+		UpdateStatus:        p.UpdateStatus,
+		UpdateError:         p.UpdateError,
+		UpdateDone:          p.UpdateDone,
 		SleepRemaining:      sleepRem,
 		PendingDelete:       p.pendingDelete != nil,
 		HealthStatus:        healthCopy,

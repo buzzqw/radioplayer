@@ -26,6 +26,12 @@ type Config struct {
 	// ShortcutPrompt is "" (ask at startup if no menu shortcut exists) or
 	// "never" (the user declined for good).
 	ShortcutPrompt string `json:"shortcut_prompt"`
+	// CheckUpdates enables the automatic (once a day) check for a new release.
+	CheckUpdates bool `json:"check_updates"`
+	// LastUpdateCheck is the Unix time of the last successful check.
+	LastUpdateCheck int64 `json:"last_update_check"`
+	// SkippedVersion is a release the user asked not to be notified about.
+	SkippedVersion string `json:"skipped_version"`
 }
 
 // ShortcutNever is the ShortcutPrompt value meaning "do not offer shortcuts again".
@@ -45,6 +51,7 @@ func DefaultConfig() Config {
 		EqPresetIdx:    0,
 		AutoReconnect:  true,
 		Theme:          "cyber",
+		CheckUpdates:   true,
 	}
 }
 
@@ -116,6 +123,24 @@ func asInt(val any, def int) int {
 	}
 }
 
+func asInt64(val any, def int64) int64 {
+	switch v := val.(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case string:
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+			return n
+		}
+		return def
+	default:
+		return def
+	}
+}
+
 func asOptionalStr(val any) *string {
 	if val == nil {
 		return nil
@@ -149,6 +174,15 @@ func SanitizeConfig(raw map[string]any) Config {
 	}
 	if v, ok := raw["auto_reconnect"]; ok {
 		cfg.AutoReconnect = asBool(v, true)
+	}
+	if v, ok := raw["check_updates"]; ok {
+		cfg.CheckUpdates = asBool(v, true)
+	}
+	if v, ok := raw["last_update_check"]; ok {
+		cfg.LastUpdateCheck = asInt64(v, 0)
+	}
+	if s, ok := raw["skipped_version"].(string); ok {
+		cfg.SkippedVersion = strings.TrimSpace(s)
 	}
 	if v, ok := raw["favorites_only"]; ok {
 		cfg.FavoritesOnly = asBool(v, false)

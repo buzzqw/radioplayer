@@ -143,6 +143,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) {
 			m.player.MovePlaylistSelection(-1)
 		case snap.ShowAudioDevOverlay:
 			m.player.MoveAudioDeviceSelection(-1)
+		case snap.ShowUpdateOverlay:
+			m.player.MoveUpdateSelection(-1)
 		case snap.ShowHistoryOverlay:
 			m.player.MoveHistorySelection(-1)
 		default:
@@ -160,6 +162,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) {
 			m.player.MovePlaylistSelection(1)
 		case snap.ShowAudioDevOverlay:
 			m.player.MoveAudioDeviceSelection(1)
+		case snap.ShowUpdateOverlay:
+			m.player.MoveUpdateSelection(1)
 		case snap.ShowHistoryOverlay:
 			m.player.MoveHistorySelection(1)
 		default:
@@ -220,7 +224,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) {
 	}
 
 	// Click in Main View Stations list
-	if !snap.ShowHelpOverlay && !snap.ShowHistoryOverlay {
+	if !snap.ShowHelpOverlay && !snap.ShowHistoryOverlay && !snap.ShowUpdateOverlay {
 		_, _, _, stationsH, _, leftW, isSplit := m.mainGeometry(snap)
 		if isSplit && msg.X >= leftW {
 			return
@@ -427,6 +431,20 @@ func (m Model) handleKey(msg tea.KeyMsg) bool {
 	}
 
 	// 5. Overlays
+	if snap.ShowUpdateOverlay {
+		switch keyStr {
+		case "esc", "U":
+			m.player.CloseUpdateOverlay()
+		case "up":
+			m.player.MoveUpdateSelection(-1)
+		case "down":
+			m.player.MoveUpdateSelection(1)
+		case "enter":
+			m.player.ConfirmUpdateSelection()
+		}
+		return false
+	}
+
 	if snap.ShowGroupOverlay {
 		switch keyStr {
 		case "esc", "g", "G":
@@ -594,7 +612,11 @@ func (m Model) handleKey(msg tea.KeyMsg) bool {
 	case "d", "D":
 		m.player.RemoveSelectedStation()
 	case "u", "U":
-		m.player.UndoDelete()
+		if keyStr == "U" {
+			m.player.OpenUpdateOverlay()
+		} else {
+			m.player.UndoDelete()
+		}
 	case "/":
 		m.player.EnterLocalSearchMode()
 	case "e":
@@ -637,6 +659,9 @@ func (m Model) View() string {
 
 	if snap.Editor.Active {
 		return m.renderEditor(snap)
+	}
+	if snap.ShowUpdateOverlay {
+		return m.renderUpdate(snap)
 	}
 	if snap.ShowPlaylistOverlay {
 		return m.renderPlaylists(snap)
@@ -785,6 +810,9 @@ func (m Model) renderHeader(snap player.Snapshot) string {
 	left = append(left, stVerPill.Render("v"+models.Version))
 
 	var badges []string
+	if snap.UpdateAvailable {
+		badges = append(badges, stAmberBold.Render("⬆ "+snap.UpdateVersion))
+	}
 	if snap.SleepRemaining > 0 {
 		mRem := int(snap.SleepRemaining.Minutes())
 		sRem := int(snap.SleepRemaining.Seconds()) % 60
@@ -1467,10 +1495,13 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 	case snap.PendingDelete:
 		borderColor = colRose
 		promptLines = append(promptLines, ansi.Truncate(" "+stRoseBold.Render("⚠️  CONFERMA RIMOZIONE: ")+stWhite.Render("Premi ancora 'd' per eliminare, oppure Esc per annullare"), innerW, "…"))
+	case snap.UpdateAvailable:
+		borderColor = colAmber
+		promptLines = append(promptLines, ansi.Truncate(" "+stAmberBold.Render("⬆️  NUOVA VERSIONE "+snap.UpdateVersion+" DISPONIBILE: ")+stWhite.Render("premi U per scaricarla e installarla"), innerW, "…"))
 	}
 
-	wrapped := strings.Split(memoize(fmt.Sprintf("act|%v|%d", snap.Color, innerW), func() string {
-		return strings.Join(wrapActionItems(actionItems(snap.Color), innerW), "\n")
+	wrapped := strings.Split(memoize(fmt.Sprintf("act|%v|%d|%v", snap.Color, innerW, snap.UpdateAvailable), func() string {
+		return strings.Join(wrapActionItems(actionItems(snap.Color, snap.UpdateAvailable), innerW), "\n")
 	}), "\n")
 
 	lines := make([]string, 0, len(promptLines)+len(wrapped))
@@ -1827,7 +1858,8 @@ func (m Model) renderHelp(snap player.Snapshot) string {
 		{"b", "RadioBrowser (F1/F2/F3)", "h / s", "Cronologia (↵ sintonizza) / Esporta"},
 		{"PgUp/PgDn", "Salta 5 stazioni", "Home/End", "Prima/ultima"},
 		{"j + a-z", "Salta per iniziale", "Esc", "Rimuovi filtri / Chiudi"},
-		{"?", "Questo aiuto", "q", "Esci"},
+		{"U", "Aggiorna (se disponibile)", "?", "Questo aiuto"},
+		{"q", "Esci", "", ""},
 	}
 
 	bodyH := maxInt(5, m.height-4)
@@ -1918,7 +1950,7 @@ func wrapActionItems(allItems []string, innerW int) []string {
 }
 
 // actionItems elenca i suggerimenti dei tasti (statici, dipendono solo dal colore).
-func actionItems(color bool) []string {
+func actionItems(color, hasUpdate bool) []string {
 	kc := func(k, label string) string {
 		if color {
 			return stKeyCap.Render(k) + " " + stMuted.Render(label)
@@ -1926,7 +1958,7 @@ func actionItems(color bool) []string {
 		return "[" + k + "] " + label
 	}
 
-	return []string{
+	items := []string{
 		kc("Spazio", "Play/Pausa"),
 		kc("x", "Stop"),
 		kc("n/N", "Succ/Prec"),
@@ -1950,4 +1982,8 @@ func actionItems(color bool) []string {
 		kc("?", "Aiuto"),
 		kc("q", "Esci"),
 	}
+	if hasUpdate {
+		items = append(items, kc("U", "Aggiorna"))
+	}
+	return items
 }

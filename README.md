@@ -239,6 +239,7 @@ Ricerca globale su 40.000+ stazioni direttamente dal terminale:
 | 💾 | Riprende l'ultima **stazione selezionata**; con `--last` anche l'ultima playlist |
 | 🖼️ | Icona nel system tray: play/pausa, stop, muto, volume, **stazione prec./succ.** |
 | 🛡️ | Pulizia corretta di MPV all'uscita, anche su chiusura forzata (SIGHUP/SIGTERM) |
+| ⬆️ | **Aggiornamento automatico**: controllo una volta al giorno, download con verifica SHA-256 e sostituzione del binario (`U`) |
 
 ---
 
@@ -338,6 +339,7 @@ radioplayer --choose               # mostra sempre la scelta della playlist
 radioplayer --install-shortcut     # crea il collegamento nel menu ed esce
 radioplayer --remove-shortcut      # rimuove il collegamento dal menu ed esce
 radioplayer --check-update         # controlla se esiste una versione più recente
+radioplayer --no-update-check      # salta il controllo automatico degli aggiornamenti
 radioplayer --list stations.m3u    # solo elenco stazioni
 radioplayer --version
 radioplayer --help
@@ -352,6 +354,25 @@ radioplayer --strict-tls stations.m3u   # vieta il fallback TLS non verificato
 Se non viene trovato nessun file `.m3u` (cartella corrente, cartella del programma, cartella di configurazione), il programma propone di creare una **playlist di esempio** (`radio.m3u`, 10 stazioni verificate) nella cartella di configurazione, così al primo avvio non resti bloccato.
 
 All'avvio riprende l'ultima stazione selezionata (se ancora presente nella playlist). Premi `p` o `Spazio` per iniziare ad ascoltare.
+
+### Aggiornamenti
+
+All'avvio, al massimo una volta ogni 24 ore, `radioplayer` controlla su GitHub se
+esiste una release più recente. Se la trova mostra un avviso nella barra dei
+comandi, nell'header e con una notifica desktop; premi `U` per aprire la finestra
+di aggiornamento. Da lì puoi:
+
+- **scaricare e installare** la nuova versione: il binario viene scaricato,
+  verificato con lo `SHA256SUMS` della release e sostituito in modo atomico
+  (su Windows il vecchio file viene rinominato e rimosso al riavvio);
+- **aprire la pagina della release** nel browser;
+- **ignorare** quella versione (non verrà più proposta);
+- chiudere la finestra.
+
+Dopo l'installazione basta chiudere e riavviare `radioplayer`. Il controllo si
+disattiva con `--no-update-check` (solo per la sessione) o con
+`"check_updates": false` nel file di configurazione. Le build di sviluppo
+(`--version` senza tag) non effettuano il controllo automatico.
 
 ---
 
@@ -415,6 +436,7 @@ http://icestreaming.rai.it/1.mp3
 | `l` | Log su file ON/OFF |
 | `h` | Cronologia brani (`Invio` sintonizza la stazione del brano, `/` filtra) |
 | `s` | Esporta la cronologia in JSON |
+| `U` | Aggiorna all'ultima release (se disponibile) |
 | `Esc` | Chiude gli overlay o rimuove i filtri attivi |
 | `q` | Esci |
 
@@ -476,6 +498,9 @@ Le preferenze vengono salvate in `$XDG_CONFIG_HOME/radioplayer/config.json` (Lin
 | `eq_preset_idx` | Ultimo preset equalizzatore |
 | `last_m3u` | Ultimo file M3U usato |
 | `auto_reconnect` | Riconnessione automatica allo stream con backoff (fino a 5 tentativi) |
+| `check_updates` | Controllo automatico degli aggiornamenti, una volta al giorno (default `true`) |
+| `last_update_check` | Timestamp Unix dell'ultimo controllo riuscito |
+| `skipped_version` | Versione della release che hai scelto di ignorare |
 
 I file `radioplayer.log` e `history.json` risiedono nella stessa directory di configurazione. I valori letti da disco vengono validati: un file danneggiato non impedisce l'avvio.
 

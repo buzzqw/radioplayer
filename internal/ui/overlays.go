@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/buzzqw/radioplayer/internal/models"
 	"github.com/buzzqw/radioplayer/internal/player"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -220,6 +221,69 @@ func (m Model) renderAudioDevices(snap player.Snapshot) string {
 	return strings.Join([]string{
 		m.renderHeader(snap),
 		renderTitledBox(title, strings.Join(rows, "\n"), colEmerald, m.width, bodyH),
+		m.renderFooter(),
+	}, "\n")
+}
+
+// renderUpdate shows the update dialog: current/latest version, download
+// progress and the available actions.
+func (m Model) renderUpdate(snap player.Snapshot) string {
+	bodyH := maxInt(10, m.height-4)
+	innerW := maxInt(20, m.width-4)
+
+	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+	spin := spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+
+	var lines []string
+	lines = append(lines, " "+stDim.Render("Versione installata:")+"  "+stWhiteBold.Render("v"+models.Version))
+	lines = append(lines, " "+stDim.Render("Nuova versione:     ")+"  "+stAmberBold.Render(snap.UpdateVersion))
+	lines = append(lines, "")
+
+	switch {
+	case snap.UpdateBusy:
+		barW := 24
+		filled := snap.UpdateProgress * barW / 100
+		bar := stEmeraldBold.Render(strings.Repeat("█", filled)) + stDim.Render(strings.Repeat("░", barW-filled))
+		lines = append(lines, " "+stAmberBold.Render(spin+" Scaricando...")+" "+stWhiteBold.Render(fmt.Sprintf("%3d%%", snap.UpdateProgress))+"  "+bar)
+		lines = append(lines, " "+stDimItalic.Render("Il binario viene verificato con SHA-256 e sostituito in modo atomico."))
+	case snap.UpdateDone:
+		lines = append(lines, " "+stEmeraldBold.Render("✅ "+snap.UpdateStatus))
+		lines = append(lines, " "+stDimItalic.Render("La nuova versione sarà attiva al prossimo avvio."))
+	case snap.UpdateError != "":
+		lines = append(lines, " "+stRoseBold.Render("❌ "+snap.UpdateError))
+		lines = append(lines, " "+stDim.Render("Puoi riprovare oppure aprire la pagina della release nel browser."))
+	case snap.UpdateStatus != "":
+		lines = append(lines, " "+stCyan.Render("ℹ️  "+snap.UpdateStatus))
+	}
+
+	lines = append(lines, "")
+	lines = append(lines, " "+stDim.Render(strings.Repeat("─", minInt(innerW-2, 48))))
+	lines = append(lines, "")
+
+	options := []string{"Scarica e installa", "Apri pagina release", "Ignora questa versione", "Chiudi"}
+	if snap.UpdateDone {
+		options = []string{"Esci ora (riavvia)", "Chiudi"}
+	}
+	for i, opt := range options {
+		marker := "  "
+		line := " " + marker + opt
+		if snap.UpdateBusy {
+			line = stDim.Render(line)
+		} else if i == snap.UpdateSelectedIdx {
+			line = stSelectRow.Render(padRightTo(" ▸ "+opt, innerW-2))
+		} else {
+			line = stCyan.Render(line)
+		}
+		lines = append(lines, line)
+	}
+
+	hint := stCyanBold.Render("↑/↓") + " Naviga  " + stCyanBold.Render("↵") + " Conferma  " + stCyanBold.Render("Esc") + " Chiudi"
+	lines = append(lines, "")
+	lines = append(lines, " "+ansi.Truncate(stDim.Render(hint), innerW, "…"))
+
+	return strings.Join([]string{
+		m.renderHeader(snap),
+		renderTitledBox(stAmberBold.Render("⬆️  Aggiornamento")+"  "+stDim.Render("(↑/↓, Invio, Esc)"), strings.Join(lines, "\n"), colAmber, m.width, bodyH),
 		m.renderFooter(),
 	}, "\n")
 }

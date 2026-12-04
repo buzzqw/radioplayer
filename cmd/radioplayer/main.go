@@ -30,6 +30,7 @@ type cliOptions struct {
 	installShortcut bool
 	removeShortcut  bool
 	checkUpdate     bool
+	noUpdateCheck   bool
 	noTray          bool
 	noColor         bool
 	volume          *int
@@ -86,6 +87,7 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 	fs.BoolVar(&opts.installShortcut, "install-shortcut", false, "crea il collegamento nel menu delle applicazioni ed esce")
 	fs.BoolVar(&opts.removeShortcut, "remove-shortcut", false, "rimuove il collegamento dal menu delle applicazioni ed esce")
 	fs.BoolVar(&opts.checkUpdate, "check-update", false, "controlla se esiste una versione più recente ed esce")
+	fs.BoolVar(&opts.noUpdateCheck, "no-update-check", false, "disabilita il controllo automatico degli aggiornamenti")
 	fs.BoolVar(&opts.noTray, "no-tray", false, "disabilita l'icona nel system tray")
 	fs.BoolVar(&opts.noColor, "no-color", false, "disabilita i colori (anche NO_COLOR)")
 	fs.Func("volume", "volume iniziale (0-100)", func(s string) error {
@@ -116,6 +118,7 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 		_, _ = fmt.Fprintf(out, "  --install-shortcut  crea il collegamento nel menu delle applicazioni ed esce\n")
 		_, _ = fmt.Fprintf(out, "  --remove-shortcut   rimuove il collegamento dal menu delle applicazioni ed esce\n")
 		_, _ = fmt.Fprintf(out, "  --check-update      controlla se esiste una versione più recente ed esce\n")
+		_, _ = fmt.Fprintf(out, "  --no-update-check   disabilita il controllo automatico degli aggiornamenti\n")
 		_, _ = fmt.Fprintf(out, "  --no-tray        disabilita l'icona nel system tray\n")
 		_, _ = fmt.Fprintf(out, "  --no-color       disabilita i colori (anche NO_COLOR)\n")
 		_, _ = fmt.Fprintf(out, "  --volume 0-100   volume iniziale\n")
@@ -275,6 +278,10 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		return 0
 	}
 
+	if exe, exeErr := os.Executable(); exeErr == nil {
+		update.CleanupOldBinary(exe)
+	}
+
 	if opts.checkUpdate {
 		return checkUpdate(out)
 	}
@@ -335,6 +342,7 @@ func run(args []string, in io.Reader, out io.Writer) int {
 		StrictTLS:     opts.strictTLS,
 		InitialVolume: opts.volume,
 		Debug:         opts.debug,
+		NoUpdateCheck: opts.noUpdateCheck,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(out, "❌ %v\n", err)

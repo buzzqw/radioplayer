@@ -1,5 +1,5 @@
-// Package update checks GitHub for a newer release. It only runs when the
-// user asks for it (--check-update); nothing is contacted at startup.
+// Package update checks GitHub for a newer release, downloads the binary for
+// the current platform and replaces the running executable.
 package update
 
 import (
@@ -16,10 +16,28 @@ import (
 // LatestURL is the GitHub API endpoint for the latest release.
 const LatestURL = "https://api.github.com/repos/buzzqw/radioplayer/releases/latest"
 
+// Asset is one file attached to a GitHub release.
+type Asset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+	Size int64  `json:"size"`
+}
+
 // Release is the part of the GitHub release payload we use.
 type Release struct {
-	Tag string `json:"tag_name"`
-	URL string `json:"html_url"`
+	Tag    string  `json:"tag_name"`
+	URL    string  `json:"html_url"`
+	Assets []Asset `json:"assets"`
+}
+
+// AssetURL returns the download URL of the asset named name ("" if absent).
+func (r Release) AssetURL(name string) string {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a.URL
+		}
+	}
+	return ""
 }
 
 // Latest fetches the latest release from url.

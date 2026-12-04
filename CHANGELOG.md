@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.0.11 — 2026-12-04
+
+### Novità
+
+- **Aggiornamento automatico**: all'avvio (al massimo una volta ogni 24 ore)
+  `radioplayer` controlla se esiste una release più recente e lo segnala con un
+  avviso nella TUI e una notifica desktop. Con `U` si apre la finestra da cui
+  scaricare e installare l'aggiornamento, aprire la pagina della release o
+  ignorare quella versione.
+- Il download verifica lo `SHA256SUMS` della release e sostituisce il binario in
+  modo atomico; su Windows il vecchio eseguibile viene rimosso al riavvio.
+- Nuova opzione `--no-update-check` e chiavi di configurazione `check_updates`,
+  `last_update_check`, `skipped_version`. Le build di sviluppo non effettuano il
+  controllo automatico.
+
 ## 4.0.8 — 2026-12-03
 
 ### Build

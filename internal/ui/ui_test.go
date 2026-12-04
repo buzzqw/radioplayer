@@ -68,6 +68,15 @@ func TestViewsRenderWithoutPanic(t *testing.T) {
 	}
 	p.ToggleHelp()
 
+	p.UpdateAvailable = true
+	p.UpdateVersion = "v9.9.9"
+	p.OpenUpdateOverlay()
+	upd := m.View()
+	if !strings.Contains(upd, "Aggiornamento") || !strings.Contains(upd, "v9.9.9") {
+		t.Fatalf("expected update overlay, got:\n%s", upd)
+	}
+	p.CloseUpdateOverlay()
+
 	p.EnterSearchMode()
 	if !strings.Contains(m.View(), "RadioBrowser.info") {
 		t.Fatal("expected search overlay")
