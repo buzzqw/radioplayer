@@ -1,7 +1,2 @@
-__pycache__/
-*.egg-info/
-build/
 dist/
-*.pyc
-.pytest_cache/
 dist-build.log

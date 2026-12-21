@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.0.12 — 2026-12-21
+
+### Novità
+
+- **Interfaccia**: barra comandi compatta espandibile con `F1`, aiuto a
+  sezioni scorrevole, pannello dettagli più chiaro, feed dei brani recenti
+  visibile anche su terminali ridotti, header responsive e tema `contrast`.
+- **Editor stazione**: cursore navigabile con `←`/`→`, `Home`/`End`, `Ctrl+A/E`
+  e `Delete`, inserimento e cancellazione in mezzo al testo.
+- **Ricerca**: tabella RadioBrowser adattiva, colonna dedicata per le stazioni
+  già presenti, indicazione dell'ordinamento attivo e highlight Unicode corretto.
+- **Mouse**: click su playlist, dispositivi audio e cronologia; doppio click
+  sulla stazione per Play/Pausa.
+- **Accessibilità**: nuove opzioni `--no-emoji`, `--no-mouse` e
+  `--no-animation`.
+- **Terminale**: titolo impostato su `RadioPlayer`; rimosso il ridimensionamento
+  forzato della finestra all'avvio.
+- Aggiunto `install.sh` per compilare dal sorgente e installare eseguibile e
+  collegamento nel menu.
+
 ## 4.0.11 — 2026-12-04
 
 ### Novità

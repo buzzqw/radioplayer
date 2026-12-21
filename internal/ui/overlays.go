@@ -58,6 +58,17 @@ func applyTheme(theme string) {
 		colSelect = lipgloss.Color("#064E3B")
 		colWhite = lipgloss.Color("#F9FAFB")
 		colMuted = lipgloss.Color("#9CA3AF")
+	case "contrast":
+		colCyan = lipgloss.Color("#7DD3FC")
+		colViolet = lipgloss.Color("#C4B5FD")
+		colEmerald = lipgloss.Color("#6EE7B7")
+		colAmber = lipgloss.Color("#FDE047")
+		colRose = lipgloss.Color("#FDA4AF")
+		colSlate = lipgloss.Color("#CBD5E1")
+		colBorder = lipgloss.Color("#64748B")
+		colSelect = lipgloss.Color("#1E3A8A")
+		colWhite = lipgloss.Color("#FFFFFF")
+		colMuted = lipgloss.Color("#E2E8F0")
 	default: // "cyber"
 		colCyan = lipgloss.Color("#38BDF8")
 		colViolet = lipgloss.Color("#A78BFA")
@@ -101,24 +112,62 @@ func applyTheme(theme string) {
 
 func (m Model) renderEditor(snap player.Snapshot) string {
 	ed := snap.Editor
-	cursor := " "
-	if (time.Now().UnixMilli()/350)%2 == 0 {
-		cursor = "_"
-	}
 
 	innerW := maxInt(20, m.width-4)
 	bodyH := maxInt(8, m.height-4)
 
-	renderField := func(idx int, label, val string) string {
+	renderField := func(idx int, label, val string, cursor int) string {
 		prefix := "  "
 		lblStyle := stMuted
-		valStr := val
-		if ed.FocusField == idx {
+		focused := ed.FocusField == idx
+		if focused {
 			prefix = "▸ "
 			lblStyle = stCyanBold
-			valStr += cursor
 		}
-		line := prefix + lblStyle.Render(padRightTo(label+":", 9)) + " " + stWhiteBold.Render(valStr)
+		avail := maxInt(4, innerW-12)
+		var valStr string
+		if focused {
+			r := []rune(val)
+			if cursor < 0 {
+				cursor = 0
+			}
+			if cursor > len(r) {
+				cursor = len(r)
+			}
+			// Insert a visible cursor without changing the underlying value.
+			seq := make([]rune, 0, len(r)+1)
+			seq = append(seq, r[:cursor]...)
+			seq = append(seq, '▏')
+			seq = append(seq, r[cursor:]...)
+
+			availSeq := avail
+			startPos := 0
+			if cursor > avail-2 {
+				startPos = cursor - (avail - 2)
+			}
+			prefixDots := ""
+			if startPos > 0 {
+				prefixDots = stDim.Render("…")
+				availSeq = maxInt(2, avail-1)
+				if cursor-startPos >= availSeq {
+					startPos = cursor - availSeq + 1
+				}
+			}
+			endPos := minInt(len(seq), startPos+availSeq)
+			var b strings.Builder
+			b.WriteString(prefixDots)
+			for i := startPos; i < endPos; i++ {
+				if i == cursor {
+					b.WriteString(stCyanBold.Render(string(seq[i])))
+				} else {
+					b.WriteString(stWhiteBold.Render(string(seq[i])))
+				}
+			}
+			valStr = b.String()
+		} else {
+			valStr = stWhite.Render(truncateDisplay(val, avail))
+		}
+		line := prefix + lblStyle.Render(padRightTo(label+":", 9)) + " " + valStr
 		return ansi.Truncate(line, innerW, "…")
 	}
 
@@ -129,16 +178,16 @@ func (m Model) renderEditor(snap player.Snapshot) string {
 
 	var lines []string
 	lines = append(lines, "")
-	lines = append(lines, renderField(0, "Nome", ed.Name))
+	lines = append(lines, renderField(0, "Nome", ed.Name, ed.Cursor))
 	lines = append(lines, "")
-	lines = append(lines, renderField(1, "URL", ed.URL))
+	lines = append(lines, renderField(1, "URL", ed.URL, ed.Cursor))
 	lines = append(lines, "")
-	lines = append(lines, renderField(2, "Gruppo", ed.Group))
+	lines = append(lines, renderField(2, "Gruppo", ed.Group, ed.Cursor))
 	lines = append(lines, "")
 	if ed.Error != "" {
 		lines = append(lines, "  "+stRoseBold.Render("❌ "+ed.Error))
 	} else {
-		lines = append(lines, "  "+stDim.Render("Tab / ↑ / ↓ cambia campo  •  Invio salva  •  Esc annulla"))
+		lines = append(lines, "  "+stDim.Render("←/→ Home/End cursore  •  Tab/↑/↓ campo  •  Invio salva  •  Esc annulla"))
 	}
 
 	return strings.Join([]string{
@@ -175,7 +224,10 @@ func (m Model) renderPlaylists(snap player.Snapshot) string {
 		}
 	}
 
-	title := stVioletBold.Render("📂 Seleziona Playlist M3U") + "  " + stDim.Render("(↑/↓, Invio, Esc)")
+	title := stVioletBold.Render("📂 Seleziona Playlist M3U") + "  " + stDim.Render("(↑/↓, Click, Invio, Esc)")
+	if len(choices) > nVisible {
+		title += "  " + stDim.Render(fmt.Sprintf("[%d–%d di %d]", start+1, end, len(choices)))
+	}
 	return strings.Join([]string{
 		m.renderHeader(snap),
 		renderTitledBox(title, strings.Join(rows, "\n"), colViolet, m.width, bodyH),
@@ -232,7 +284,10 @@ func (m Model) renderUpdate(snap player.Snapshot) string {
 	innerW := maxInt(20, m.width-4)
 
 	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-	spin := spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+	spin := spinnerFrames[0]
+	if !m.noAnimation {
+		spin = spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+	}
 
 	var lines []string
 	lines = append(lines, " "+stDim.Render("Versione installata:")+"  "+stWhiteBold.Render("v"+models.Version))

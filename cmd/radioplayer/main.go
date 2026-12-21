@@ -33,6 +33,9 @@ type cliOptions struct {
 	noUpdateCheck   bool
 	noTray          bool
 	noColor         bool
+	noEmoji         bool
+	noMouse         bool
+	noAnimation     bool
 	volume          *int
 	ao              string
 	list            bool
@@ -90,6 +93,9 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 	fs.BoolVar(&opts.noUpdateCheck, "no-update-check", false, "disabilita il controllo automatico degli aggiornamenti")
 	fs.BoolVar(&opts.noTray, "no-tray", false, "disabilita l'icona nel system tray")
 	fs.BoolVar(&opts.noColor, "no-color", false, "disabilita i colori (anche NO_COLOR)")
+	fs.BoolVar(&opts.noEmoji, "no-emoji", false, "sostituisce le emoji con simboli ASCII")
+	fs.BoolVar(&opts.noMouse, "no-mouse", false, "disabilita il supporto mouse")
+	fs.BoolVar(&opts.noAnimation, "no-animation", false, "disabilita le animazioni (equalizer, lampeggio)")
 	fs.Func("volume", "volume iniziale (0-100)", func(s string) error {
 		v, err := strconv.Atoi(s)
 		if err != nil {
@@ -121,6 +127,9 @@ func parseArgs(args []string, out io.Writer) (cliOptions, error) {
 		_, _ = fmt.Fprintf(out, "  --no-update-check   disabilita il controllo automatico degli aggiornamenti\n")
 		_, _ = fmt.Fprintf(out, "  --no-tray        disabilita l'icona nel system tray\n")
 		_, _ = fmt.Fprintf(out, "  --no-color       disabilita i colori (anche NO_COLOR)\n")
+		_, _ = fmt.Fprintf(out, "  --no-emoji       sostituisce le emoji con simboli ASCII\n")
+		_, _ = fmt.Fprintf(out, "  --no-mouse       disabilita il supporto mouse\n")
+		_, _ = fmt.Fprintf(out, "  --no-animation   disabilita le animazioni\n")
 		_, _ = fmt.Fprintf(out, "  --volume 0-100   volume iniziale\n")
 		_, _ = fmt.Fprintf(out, "  --ao DRIVER      driver audio mpv (es. null, pulse, pipewire)\n")
 		_, _ = fmt.Fprintf(out, "  --list           elenca le stazioni della playlist ed esce\n")
@@ -338,6 +347,9 @@ func run(args []string, in io.Reader, out io.Writer) int {
 	rp, err := player.New(player.Options{
 		AudioDevice:   opts.ao,
 		Color:         !noColor,
+		NoEmoji:       opts.noEmoji,
+		NoMouse:       opts.noMouse,
+		NoAnimation:   opts.noAnimation,
 		UseTray:       !opts.noTray,
 		StrictTLS:     opts.strictTLS,
 		InitialVolume: opts.volume,

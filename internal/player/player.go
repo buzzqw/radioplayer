@@ -30,6 +30,9 @@ import (
 type Options struct {
 	AudioDevice   string
 	Color         bool
+	NoEmoji       bool
+	NoMouse       bool
+	NoAnimation   bool
 	UseTray       bool
 	StrictTLS     bool
 	InitialVolume *int
@@ -72,6 +75,7 @@ type EditorState struct {
 	IsEdit     bool
 	EditIndex  int
 	FocusField int // 0=Name, 1=URL, 2=Group
+	Cursor     int // rune offset in the focused field
 	Name       string
 	URL        string
 	Group      string

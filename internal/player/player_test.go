@@ -206,3 +206,33 @@ func TestSmartLocalSearchNarrowAndWiden(t *testing.T) {
 	}
 	p.ExitLocalSearchMode()
 }
+
+func TestEditorCursorEditing(t *testing.T) {
+	p := newTestPlayer(t)
+	p.M3UFilePath = filepath.Join(t.TempDir(), "list.m3u")
+	p.OpenAddStation()
+	p.AppendEditorChar("Radio")
+	p.MoveEditorCursor(-2)
+	p.AppendEditorChar("X")
+	if got := p.Snapshot().Editor.Name; got != "RadXio" {
+		t.Fatalf("expected RadXio after cursor insert, got %q", got)
+	}
+	p.DeleteEditorChar()
+	if got := p.Snapshot().Editor.Name; got != "RadXo" {
+		t.Fatalf("expected RadXo after delete, got %q", got)
+	}
+	p.BackspaceEditorChar()
+	if got := p.Snapshot().Editor.Name; got != "Rado" {
+		t.Fatalf("expected Rado after backspace, got %q", got)
+	}
+	p.EditorCursorStart()
+	p.AppendEditorChar("FM ")
+	if got := p.Snapshot().Editor.Name; got != "FM Rado" {
+		t.Fatalf("expected FM Rado after home insert, got %q", got)
+	}
+	p.EditorCursorEnd()
+	p.AppendEditorChar("!")
+	if got := p.Snapshot().Editor.Name; got != "FM Rado!" {
+		t.Fatalf("expected FM Rado!, got %q", got)
+	}
+}

@@ -346,6 +346,9 @@ radioplayer --help
 
 # Opzioni utili
 radioplayer --no-tray --no-color --volume 70 stations.m3u
+radioplayer --no-emoji stations.m3u     # emoji sostituite da simboli ASCII
+radioplayer --no-mouse stations.m3u     # usa solo la tastiera
+radioplayer --no-animation stations.m3u # disabilita equalizer e lampeggi
 radioplayer --ao null stations.m3u      # test senza audio
 radioplayer --debug stations.m3u        # log su file
 radioplayer --strict-tls stations.m3u   # vieta il fallback TLS non verificato
@@ -404,6 +407,7 @@ http://icestreaming.rai.it/1.mp3
 | Tasto | Azione |
 |-------|--------|
 | `↑` `↓` · rotella | Seleziona stazione (nella vista filtrata) |
+| Click / doppio click | Seleziona / Play-Pausa sulla stazione |
 | `Shift`+`↑` `↓` | Riordina la stazione nella playlist |
 | `PgUp` `PgDn` | Salta di 5 stazioni |
 | `Home` `End` | Prima / ultima stazione visibile |
@@ -426,10 +430,11 @@ http://icestreaming.rai.it/1.mp3
 | `T` | Cambia tema colori |
 | `z` | Sleep timer |
 | `A` | Riconnessione automatica ON/OFF |
-| `a` · `E` | Aggiungi / modifica stazione |
+| `a` · `E` | Aggiungi / modifica stazione (`←`/`→` `Home`/`End` `Delete` nell'editor) |
 | `o` · `O` | Cambia file M3U · cambia output audio |
 | `C` | Verifica lo stato degli stream |
-| `?` | Schermata aiuto |
+| `F1` | Espandi / comprimi la barra dei comandi |
+| `?` | Schermata aiuto (scorribile con `↑` `↓` `PgUp` `PgDn` `Home` `End`) |
 | `b` | Apre la ricerca RadioBrowser.info |
 | `r` | Avvia / ferma registrazione, con file `.cue` *(richiede ffmpeg)* |
 | `t` | Notifiche cambio brano ON/OFF |

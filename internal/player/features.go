@@ -50,7 +50,7 @@ func (p *RadioPlayer) updateMPRIS() {
 // Themes
 // ---------------------------------------------------------------------------
 
-var themeOrder = []string{"cyber", "nord", "gruvbox", "emerald"}
+var themeOrder = []string{"cyber", "nord", "gruvbox", "emerald", "contrast"}
 
 // CycleTheme switches between color themes and persists to config.
 func (p *RadioPlayer) CycleTheme() {
@@ -85,6 +85,7 @@ func (p *RadioPlayer) OpenAddStation() {
 		Active: true,
 		IsEdit: false,
 		Group:  "Generale",
+		Cursor: 0,
 	}
 	p.mu.Unlock()
 	p.notifyUI()
@@ -104,6 +105,7 @@ func (p *RadioPlayer) OpenEditStation() {
 		Active:    true,
 		IsEdit:    true,
 		EditIndex: idx,
+		Cursor:    len([]rune(st.Name)),
 		Name:      st.Name,
 		URL:       st.URL,
 		Group:     st.Group(),
@@ -119,10 +121,61 @@ func (p *RadioPlayer) CloseStationEditor() {
 	p.notifyUI()
 }
 
+func (p *RadioPlayer) editorField() *string {
+	switch p.editor.FocusField {
+	case 0:
+		return &p.editor.Name
+	case 1:
+		return &p.editor.URL
+	default:
+		return &p.editor.Group
+	}
+}
+
+func (p *RadioPlayer) clampEditorCursor() {
+	r := []rune(*p.editorField())
+	if p.editor.Cursor < 0 {
+		p.editor.Cursor = 0
+	}
+	if p.editor.Cursor > len(r) {
+		p.editor.Cursor = len(r)
+	}
+}
+
 func (p *RadioPlayer) MoveEditorField(delta int) {
 	p.mu.Lock()
 	if p.editor.Active {
 		p.editor.FocusField = ((p.editor.FocusField+delta)%3 + 3) % 3
+		p.editor.Cursor = len([]rune(*p.editorField()))
+	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) MoveEditorCursor(delta int) {
+	p.mu.Lock()
+	if p.editor.Active {
+		p.clampEditorCursor()
+		p.editor.Cursor += delta
+		p.clampEditorCursor()
+	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) EditorCursorStart() {
+	p.mu.Lock()
+	if p.editor.Active {
+		p.editor.Cursor = 0
+	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) EditorCursorEnd() {
+	p.mu.Lock()
+	if p.editor.Active {
+		p.editor.Cursor = len([]rune(*p.editorField()))
 	}
 	p.mu.Unlock()
 	p.notifyUI()
@@ -132,14 +185,16 @@ func (p *RadioPlayer) AppendEditorChar(s string) {
 	p.mu.Lock()
 	if p.editor.Active {
 		p.editor.Error = ""
-		switch p.editor.FocusField {
-		case 0:
-			p.editor.Name += s
-		case 1:
-			p.editor.URL += s
-		case 2:
-			p.editor.Group += s
-		}
+		field := p.editorField()
+		p.clampEditorCursor()
+		r := []rune(*field)
+		ins := []rune(s)
+		out := make([]rune, 0, len(r)+len(ins))
+		out = append(out, r[:p.editor.Cursor]...)
+		out = append(out, ins...)
+		out = append(out, r[p.editor.Cursor:]...)
+		*field = string(out)
+		p.editor.Cursor += len(ins)
 	}
 	p.mu.Unlock()
 	p.notifyUI()
@@ -149,20 +204,26 @@ func (p *RadioPlayer) BackspaceEditorChar() {
 	p.mu.Lock()
 	if p.editor.Active {
 		p.editor.Error = ""
-		trimLast := func(v string) string {
-			r := []rune(v)
-			if len(r) == 0 {
-				return v
-			}
-			return string(r[:len(r)-1])
+		p.clampEditorCursor()
+		if p.editor.Cursor > 0 {
+			field := p.editorField()
+			r := []rune(*field)
+			*field = string(append(r[:p.editor.Cursor-1], r[p.editor.Cursor:]...))
+			p.editor.Cursor--
 		}
-		switch p.editor.FocusField {
-		case 0:
-			p.editor.Name = trimLast(p.editor.Name)
-		case 1:
-			p.editor.URL = trimLast(p.editor.URL)
-		case 2:
-			p.editor.Group = trimLast(p.editor.Group)
+	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) DeleteEditorChar() {
+	p.mu.Lock()
+	if p.editor.Active {
+		p.editor.Error = ""
+		p.clampEditorCursor()
+		r := []rune(*p.editorField())
+		if p.editor.Cursor < len(r) {
+			*p.editorField() = string(append(r[:p.editor.Cursor], r[p.editor.Cursor+1:]...))
 		}
 	}
 	p.mu.Unlock()

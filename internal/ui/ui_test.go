@@ -174,3 +174,76 @@ func TestInteractiveKeysDoNotDeadlock(t *testing.T) {
 		t.Fatalf("expected Station 2 favorited")
 	}
 }
+
+func TestNoEmojiAndNoAnimationRender(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State: models.PlayerState{
+			Volume:              65,
+			IsPlaying:           true,
+			PlayingStationIndex: 0,
+			StreamInfo:          models.StreamInfo{Artist: "Miles", Song: "So What"},
+		},
+		Stations:         []models.RadioStation{{Name: "Jazz FM", URL: "http://jazz.example.com/live"}},
+		Theme:            "contrast",
+		Favorites:        map[string]bool{},
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: true, NoEmoji: true, NoAnimation: true, NoMouse: true},
+	}
+	m := NewModel(p)
+	m.width, m.height = 110, 30
+	out := m.View()
+	if lines := len(strings.Split(out, "\n")); lines != m.height {
+		t.Fatalf("expected %d lines, got %d", m.height, lines)
+	}
+	if !strings.Contains(out, "Dettagli selezione") || !strings.Contains(out, "Jazz FM") {
+		t.Fatalf("unexpected view without emoji:\n%s", out)
+	}
+	for _, r := range out {
+		if _, mapped := emojiASCII[r]; mapped && r != '▏' {
+			t.Fatalf("emoji %q not stripped from --no-emoji view", r)
+		}
+		if r >= 0x1F000 {
+			t.Fatalf("emoji %q not stripped from --no-emoji view", r)
+		}
+	}
+	// The static equalizer must not change between renders.
+	if renderEqualizer(false) != renderEqualizer(false) {
+		t.Fatal("static equalizer should be stable with animation disabled")
+	}
+}
+
+func TestHelpScrollAndHintToggle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State:            models.PlayerState{Volume: 50, PlayingStationIndex: -1},
+		Stations:         []models.RadioStation{{Name: "Jazz FM", URL: "http://jazz.example.com/live"}},
+		Favorites:        map[string]bool{},
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: true},
+	}
+	m := NewModel(p)
+	m.width, m.height = 100, 24
+	p.ToggleHelp()
+	first := m.View()
+	m.handleKey(tea.KeyMsg{Type: tea.KeyPgDown})
+	if m.helpScroll == 0 {
+		t.Fatal("expected help page down to scroll")
+	}
+	if m.View() == first {
+		t.Fatal("expected scrolled help view to change")
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	if p.Snapshot().ShowHelpOverlay || m.helpScroll != 0 {
+		t.Fatal("expected help to close and scroll to reset")
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyF1})
+	expanded := m.View()
+	if !m.showAllHints || !strings.Contains(expanded, "Solo preferiti") {
+		t.Fatal("expected F1 to expand the action bar")
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyF1})
+	if m.showAllHints {
+		t.Fatal("expected second F1 to collapse the action bar")
+	}
+}
