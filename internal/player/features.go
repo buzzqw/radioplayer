@@ -217,6 +217,17 @@ func (p *RadioPlayer) BackspaceEditorChar() {
 	p.notifyUI()
 }
 
+func (p *RadioPlayer) ClearEditorField() {
+	p.mu.Lock()
+	if p.editor.Active {
+		p.editor.Error = ""
+		*p.editorField() = ""
+		p.editor.Cursor = 0
+	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
 func (p *RadioPlayer) DeleteEditorChar() {
 	p.mu.Lock()
 	if p.editor.Active {
@@ -690,6 +701,14 @@ func (p *RadioPlayer) BackspaceHistorySearch() {
 		p.HistorySearchQuery = string(r[:len(r)-1])
 		p.HistorySelectedIdx = 0
 	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) ClearHistorySearch() {
+	p.mu.Lock()
+	p.HistorySearchQuery = ""
+	p.HistorySelectedIdx = 0
 	p.mu.Unlock()
 	p.notifyUI()
 }

@@ -441,7 +441,7 @@ http://icestreaming.rai.it/1.mp3
 | `a` · `E` | Aggiungi / modifica stazione (`←`/`→` `Home`/`End` `Delete` nell'editor) |
 | `o` · `O` | Cambia file M3U · cambia output audio |
 | `C` | Verifica lo stato degli stream |
-| `?` | Schermata aiuto (scorribile con `↑` `↓` `PgUp` `PgDn` `Home` `End`) |
+| `?` | Schermata aiuto (due colonne su schermi larghi; scorribile con `↑` `↓` `PgUp` `PgDn` `Home` `End`) |
 | `b` | Apre la ricerca RadioBrowser.info |
 | `r` | Avvia / ferma registrazione, con file `.cue` *(richiede ffmpeg)* |
 | `t` | Notifiche cambio brano ON/OFF |
@@ -461,6 +461,7 @@ http://icestreaming.rai.it/1.mp3
 | `Invio` | Ascolta la stazione selezionata |
 | `Tab` | Aggiunge al M3U una stazione trovata online |
 | `⌫` | Cancella l'ultimo carattere |
+| `Ctrl+U` | Pulisce il campo di ricerca |
 | `Esc` | Chiude la ricerca |
 
 ### Ricerca RadioBrowser (`b`)
@@ -476,6 +477,7 @@ http://icestreaming.rai.it/1.mp3
 | `p` | Anteprima / ferma (toggle sulla stessa stazione) |
 | *(digita)* | Spazio incluso — scrivi query multi-parola |
 | `⌫` | Cancella l'ultimo carattere |
+| `Ctrl+U` | Pulisce il campo di ricerca |
 | `Esc` | Torna alla lista |
 
 ---

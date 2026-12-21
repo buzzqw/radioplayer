@@ -187,7 +187,7 @@ func (m Model) renderEditor(snap player.Snapshot) string {
 	if ed.Error != "" {
 		lines = append(lines, "  "+stRoseBold.Render("❌ "+ed.Error))
 	} else {
-		lines = append(lines, "  "+stDim.Render("←/→ Home/End cursore  •  Tab/↑/↓ campo  •  Invio salva  •  Esc annulla"))
+		lines = append(lines, "  "+stDim.Render("←/→ Home/End cursore  •  Tab/↑/↓ campo  •  Ctrl+U pulisci  •  Invio salva  •  Esc annulla"))
 	}
 
 	return strings.Join([]string{

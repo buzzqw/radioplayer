@@ -38,3 +38,20 @@ func resetMemo() {
 	memoMap = make(map[string]string)
 	memoMu.Unlock()
 }
+
+// memoHash produces a compact FNV-1a key from rendered parts so the cache does
+// not retain copies of large box bodies as map keys.
+func memoHash(parts ...string) uint64 {
+	const offset = 14695981039346656037
+	const prime = 1099511628211
+	var h uint64 = offset
+	for _, part := range parts {
+		for i := 0; i < len(part); i++ {
+			h ^= uint64(part[i])
+			h *= prime
+		}
+		h ^= 0xff
+		h *= prime
+	}
+	return h
+}

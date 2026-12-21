@@ -235,4 +235,31 @@ func TestEditorCursorEditing(t *testing.T) {
 	if got := p.Snapshot().Editor.Name; got != "FM Rado!" {
 		t.Fatalf("expected FM Rado!, got %q", got)
 	}
+	p.ClearEditorField()
+	if got := p.Snapshot().Editor.Name; got != "" {
+		t.Fatalf("expected empty name after clear, got %q", got)
+	}
+}
+
+func TestClearQueries(t *testing.T) {
+	p := newTestPlayer(t)
+	p.SearchMode = true
+	p.SearchQuery = "jazz"
+	p.ClearSearchQuery()
+	if snap := p.Snapshot(); snap.SearchQuery != "" || snap.SearchResults != nil {
+		t.Fatalf("search query not cleared: %+v", snap.SearchQuery)
+	}
+
+	p.LocalSearchMode = true
+	p.LocalSearchQuery = "jazz"
+	p.ClearLocalSearch()
+	if p.LocalSearchQuery != "" {
+		t.Fatalf("local search query not cleared: %q", p.LocalSearchQuery)
+	}
+
+	p.HistorySearchQuery = "artist"
+	p.ClearHistorySearch()
+	if p.HistorySearchQuery != "" || p.HistorySelectedIdx != 0 {
+		t.Fatalf("history search not cleared: %q idx=%d", p.HistorySearchQuery, p.HistorySelectedIdx)
+	}
 }

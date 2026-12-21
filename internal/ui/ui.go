@@ -393,6 +393,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.player.EditorCursorEnd()
 		case "delete":
 			m.player.DeleteEditorChar()
+		case "ctrl+u":
+			m.player.ClearEditorField()
 		case "enter":
 			m.player.SaveStationEditor()
 		case "backspace":
@@ -442,6 +444,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.player.PlaySelectedSearchPreview()
 		case "backspace":
 			m.player.BackspaceSearchQuery()
+		case "ctrl+u":
+			m.player.ClearSearchQuery()
 		default:
 			if msg.Type == tea.KeySpace {
 				m.player.AppendSearchQuery(" ")
@@ -471,6 +475,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.player.AddInlineDiscoveryToM3U()
 		case "backspace":
 			m.player.BackspaceLocalSearch()
+		case "ctrl+u":
+			m.player.ClearLocalSearch()
 		case "up":
 			m.player.MoveLocalOrInlineSelection(-1)
 		case "down":
@@ -604,7 +610,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 
 	if snap.ShowHelpOverlay {
 		visible := m.helpVisibleLines()
-		total := helpLineCount()
+		total := m.helpTotalLines()
 		maxScroll := maxInt(0, total-visible)
 		switch keyStr {
 		case "esc", "?":
@@ -635,6 +641,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 				m.player.TuneSelectedHistoryStation()
 			case "backspace":
 				m.player.BackspaceHistorySearch()
+			case "ctrl+u":
+				m.player.ClearHistorySearch()
 			case "up":
 				m.player.MoveHistorySelection(-1)
 			case "down":
@@ -860,7 +868,7 @@ var (
 )
 
 func renderTitledBox(title, body string, borderColor lipgloss.Color, width, height int) string {
-	key := fmt.Sprintf("box|%s|%s|%d|%d|%s", title, string(borderColor), width, height, body)
+	key := fmt.Sprintf("box|%016x|%d|%d", memoHash(title, string(borderColor), body), width, height)
 	return memoize(key, func() string {
 		return renderTitledBoxUncached(title, body, borderColor, width, height)
 	})
@@ -1653,7 +1661,7 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 	switch {
 	case snap.LocalSearchMode:
 		borderColor = colViolet
-		promptLines = append(promptLines, ansi.Truncate(" "+stVioletBold.Render("🔍 CERCA (Stile/Paese/Nome): ")+stWhiteBold.Render("/"+snap.LocalSearchQuery+cursor)+stDim.Render("   (↑/↓ naviga • ↵ ascolta • Tab aggiungi • Esc chiudi)"), innerW, "…"))
+		promptLines = append(promptLines, ansi.Truncate(" "+stVioletBold.Render("🔍 CERCA (Stile/Paese/Nome): ")+stWhiteBold.Render("/"+snap.LocalSearchQuery+cursor)+stDim.Render("   (↑/↓ naviga • ↵ ascolta • Tab aggiungi • Ctrl+U pulisci • Esc chiudi)"), innerW, "…"))
 	case snap.NumberInputMode:
 		borderColor = colAmber
 		promptLines = append(promptLines, ansi.Truncate(" "+stAmberBold.Render("🔢 VAI A STAZIONE #: ")+stWhiteBold.Render(snap.NumberBuffer+cursor)+stDim.Render("   (Invio conferma • Esc annulla)"), innerW, "…"))
@@ -1907,7 +1915,7 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 		tabHint+
 		stCyanBold.Render("↵")+" Aggiungi  "+
 		previewHint+"  "+
-		stCyanBold.Render("Esc")+" Torna", maxInt(16, m.width-4), "…")
+		stCyanBold.Render("Ctrl+U")+" Pulisci  "+stCyanBold.Render("Esc")+" Torna", maxInt(16, m.width-4), "…")
 
 	return strings.Join([]string{
 		m.renderHeader(snap),
@@ -2057,12 +2065,12 @@ var helpSections = []helpSection{
 	{"Riproduzione", []helpRow{
 		{"p / Spazio / ↵", "Play/Pausa"},
 		{"x", "Stop"},
-		{"n / N", "Stazione successiva / precedente"},
+		{"n / N", "Stazione succ./prec."},
 		{"+ / -", "Volume ± 5%"},
 		{"m", "Muto / riattiva audio"},
 		{"e", "Preset equalizzatore"},
-		{"r", "Registra stream (+ file .cue)"},
-		{"z / A", "Sleep timer / Riconnessione automatica"},
+		{"r", "Registra stream (+ .cue)"},
+		{"z / A", "Sleep / Riconnessione auto"},
 	}},
 	{"Navigazione", []helpRow{
 		{"↑ / ↓ / rotella", "Seleziona stazione"},
@@ -2072,51 +2080,69 @@ var helpSections = []helpSection{
 		{"1-9 + ↵", "Vai alla stazione numero"},
 		{"j + a-z", "Salta per iniziale"},
 		{"g / G", "Scegli / cicla gruppo"},
-		{"f / *", "Solo preferiti / aggiungi preferito"},
+		{"f / *", "Solo preferiti / aggiungi"},
 		{"Click / doppio click", "Seleziona / Play-Pausa"},
 	}},
 	{"Playlist e ricerca", []helpRow{
-		{"/", "Cerca nella playlist + RadioBrowser"},
-		{"a / E", "Aggiungi / modifica stazione"},
-		{"d / u", "Rimuovi / annulla rimozione"},
-		{"o / O", "Cambia playlist M3U / output audio"},
+		{"/", "Cerca playlist/RadioBrowser"},
+		{"a / E", "Aggiungi / modifica"},
+		{"d / u", "Rimuovi / annulla"},
+		{"o / O", "Cambia M3U / output audio"},
 		{"b", "Ricerca RadioBrowser.info"},
-		{"b: F1/F2/F3", "Ordina per voti / click / trend"},
-		{"b: ↵ / p / Tab", "Aggiungi / anteprima / altri 20"},
+		{"b: F1/F2/F3", "Ordina voti/click/trend"},
+		{"b: ↵ / p / Tab", "Aggiungi / anteprima / +20"},
 		{"b: ↑/↓ PgUp/PgDn", "Naviga i risultati"},
-		{"Esc", "Chiudi overlay / rimuovi filtri"},
+		{"Esc", "Chiudi overlay / filtri"},
 	}},
 	{"Vista e strumenti", []helpRow{
-		{"h / s", "Cronologia brani / esporta JSON"},
+		{"h / s", "Cronologia / esporta JSON"},
 		{"T", "Cambia tema colori"},
 		{"t / l", "Notifiche / log su file"},
-		{"C", "Verifica stato degli stream"},
+		{"C", "Verifica stato stream"},
 		{"U", "Aggiorna all'ultima release"},
 		{"?", "Questo aiuto"},
 		{"q", "Esci"},
 	}},
 }
 
-func helpLineCount() int {
-	n := 0
-	for i, sec := range helpSections {
+func buildHelpLines(sections []helpSection, keyW, maxW int) []string {
+	var out []string
+	for i, sec := range sections {
 		if i > 0 {
-			n++
+			out = append(out, "")
 		}
-		n += 1 + len(sec.rows)
+		out = append(out, ansi.Truncate(" "+stAmberBold.Render("▸ "+sec.title), maxW, "…"))
+		for _, r := range sec.rows {
+			line := "   " + stCyanBold.Render(padRightTo(r.key, keyW)) + " " + r.desc
+			out = append(out, ansi.Truncate(line, maxW, "…"))
+		}
 	}
-	return n
+	return out
+}
+
+func (m Model) helpTwoColumns() bool {
+	return m.width >= 108
+}
+
+func (m Model) helpTotalLines() int {
+	if m.helpTwoColumns() {
+		left := buildHelpLines(helpSections[:2], 19, 10)
+		right := buildHelpLines(helpSections[2:], 19, 10)
+		return maxInt(len(left), len(right))
+	}
+	return len(buildHelpLines(helpSections, 20, 10))
 }
 
 func (m Model) helpVisibleLines() int {
 	bodyH := maxInt(5, m.height-4)
-	return maxInt(1, bodyH-4)
+	return maxInt(1, bodyH-2)
 }
 
 func (m Model) renderHelp(snap player.Snapshot) string {
 	innerW := maxInt(20, m.width-4)
+	bodyH := maxInt(5, m.height-4)
 	visible := m.helpVisibleLines()
-	total := helpLineCount()
+	total := m.helpTotalLines()
 	scroll := m.helpScroll
 	if scroll > maxInt(0, total-visible) {
 		scroll = maxInt(0, total-visible)
@@ -2125,36 +2151,39 @@ func (m Model) renderHelp(snap player.Snapshot) string {
 		scroll = 0
 	}
 
-	var allLines []string
-	lineNo := 0
-	for i, sec := range helpSections {
-		if i > 0 {
-			allLines = append(allLines, "")
-			lineNo++
-		}
-		allLines = append(allLines, " "+stAmberBold.Render("▸ "+sec.title))
-		lineNo++
-		for _, r := range sec.rows {
-			key := padRightTo(r.key, 20)
-			allLines = append(allLines, "   "+stCyanBold.Render(key)+" "+r.desc)
-			lineNo++
-		}
-	}
-	end := minInt(len(allLines), scroll+visible)
 	var lines []string
-	for i := scroll; i < end; i++ {
-		lines = append(lines, ansi.Truncate(allLines[i], innerW, "…"))
+	if m.helpTwoColumns() {
+		colW := maxInt(16, (innerW-3)/2)
+		left := buildHelpLines(helpSections[:2], 19, colW)
+		right := buildHelpLines(helpSections[2:], 19, colW)
+		end := minInt(total, scroll+visible)
+		for i := scroll; i < end; i++ {
+			l, r := "", ""
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(right) {
+				r = right[i]
+			}
+			lines = append(lines, padRightTo(l, colW)+" "+stDim.Render("│")+" "+r)
+		}
+	} else {
+		allLines := buildHelpLines(helpSections, 20, innerW)
+		end := minInt(total, scroll+visible)
+		for i := scroll; i < end; i++ {
+			lines = append(lines, allLines[i])
+		}
 	}
 
 	title := stAmberBold.Render("💡 Aiuto & Scorciatoie") + "  " +
 		stDim.Render("(↑/↓ PgUp/PgDn scorre • Esc o ? chiude)")
 	if total > visible {
-		title += " " + stDim.Render(fmt.Sprintf("[%d–%d/%d]", scroll+1, end, total))
+		title += " " + stDim.Render(fmt.Sprintf("[%d–%d/%d]", scroll+1, minInt(total, scroll+visible), total))
 	}
 
 	return strings.Join([]string{
 		m.renderHeader(snap),
-		renderTitledBox(title, strings.Join(lines, "\n"), colAmber, m.width, maxInt(5, m.height-4)),
+		renderTitledBox(title, strings.Join(lines, "\n"), colAmber, m.width, bodyH),
 		m.renderFooter(),
 	}, "\n")
 }

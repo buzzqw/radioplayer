@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.0.15 — 2026-12-21
+
+### Usabilità e prestazioni
+
+- Guida `?` su due colonne sugli schermi larghi: tutte le scorciatoie sono
+  visibili a 110×30 senza scorrere; su schermi stretti resta a colonna singola.
+- `Ctrl+U` pulisce il campo corrente in editor stazione, ricerca locale,
+  ricerca RadioBrowser e ricerca cronologia.
+- Cache dei box UI con chiave hash compatta: meno memoria occupata dai
+  frammenti renderizzati e dalle chiavi di memoizzazione.
+
 ## 4.0.14 — 2026-12-21
 
 ### Correzioni e sicurezza

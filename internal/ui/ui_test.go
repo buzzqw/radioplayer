@@ -244,3 +244,29 @@ func TestHelpScrollAndHintToggle(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpWideUsesTwoColumnsWithAllSections(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State:            models.PlayerState{Volume: 50, PlayingStationIndex: -1},
+		Stations:         []models.RadioStation{{Name: "Jazz FM", URL: "http://jazz.example.com/live"}},
+		Favorites:        map[string]bool{},
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: true},
+	}
+	m := NewModel(p)
+	m.width, m.height = 110, 30
+	p.ToggleHelp()
+	out := m.View()
+	for _, want := range []string{"Riproduzione", "Navigazione", "Playlist e ricerca", "Vista e strumenti", "│"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("help view manca %q:\n%s", want, out)
+		}
+	}
+	if lines := len(strings.Split(out, "\n")); lines != m.height {
+		t.Fatalf("expected %d lines, got %d", m.height, lines)
+	}
+	if strings.Contains(out, "[1–") {
+		t.Fatalf("la guida a 110x30 non dovrebbe richiedere scroll:\n%s", out)
+	}
+}

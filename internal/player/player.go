@@ -1705,6 +1705,20 @@ func (p *RadioPlayer) BackspaceLocalSearch() {
 	p.notifyUI()
 }
 
+func (p *RadioPlayer) ClearLocalSearch() {
+	p.mu.Lock()
+	p.LocalSearchQuery = ""
+	p.invalidateFilteredLocked()
+	entries, _ := p.getVisibleEntriesLocked()
+	if len(entries) > 0 {
+		p.State.SelectedStationIndex = entries[0].GlobalIndex
+	}
+	p.InlineSelectedIdx = -1
+	p.triggerInlineSearchLocked()
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
 func (p *RadioPlayer) CycleEQ() {
 	p.mu.Lock()
 	p.EqPresetIdx = (p.EqPresetIdx + 1) % len(eqPresets)
@@ -1972,6 +1986,14 @@ func (p *RadioPlayer) BackspaceSearchQuery() {
 		p.SearchQuery = string(runes[:len(runes)-1])
 		p.triggerSearchLocked()
 	}
+	p.mu.Unlock()
+	p.notifyUI()
+}
+
+func (p *RadioPlayer) ClearSearchQuery() {
+	p.mu.Lock()
+	p.SearchQuery = ""
+	p.triggerSearchLocked()
 	p.mu.Unlock()
 	p.notifyUI()
 }
