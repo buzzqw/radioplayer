@@ -23,15 +23,14 @@ type tickMsg time.Time
 
 // Model implements tea.Model for RadioPlayer.
 type Model struct {
-	player       *player.RadioPlayer
-	width        int
-	height       int
-	showAllHints bool
-	helpScroll   int
-	noEmoji      bool
-	noAnimation  bool
-	lastClickAt  time.Time
-	lastClickID  int
+	player      *player.RadioPlayer
+	width       int
+	height      int
+	helpScroll  int
+	noEmoji     bool
+	noAnimation bool
+	lastClickAt time.Time
+	lastClickID int
 }
 
 // NewModel creates a BubbleTea Model wrapping p.
@@ -756,8 +755,6 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.helpScroll = 0
 		}
 		m.player.ToggleHelp()
-	case "f1":
-		m.showAllHints = !m.showAllHints
 	case "j", "J":
 		m.player.SetJumpInput(true)
 	default:
@@ -1662,8 +1659,8 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 		promptLines = append(promptLines, ansi.Truncate(" "+stAmberBold.Render("⬆️  NUOVA VERSIONE "+snap.UpdateVersion+" DISPONIBILE: ")+stWhite.Render("premi U per scaricarla e installarla"), innerW, "…"))
 	}
 
-	wrapped := strings.Split(memoize(fmt.Sprintf("act|%v|%d|%v|%v", snap.Color, innerW, snap.UpdateAvailable, m.showAllHints), func() string {
-		return strings.Join(wrapActionItems(actionItems(snap.Color, snap.UpdateAvailable, m.showAllHints), innerW), "\n")
+	wrapped := strings.Split(memoize(fmt.Sprintf("act|%v|%d|%v", snap.Color, innerW, snap.UpdateAvailable), func() string {
+		return strings.Join(wrapActionGroups(actionItems(snap.Color, snap.UpdateAvailable), innerW), "\n")
 	}), "\n")
 
 	lines := make([]string, 0, len(promptLines)+len(wrapped))
@@ -2086,7 +2083,6 @@ var helpSections = []helpSection{
 		{"t / l", "Notifiche / log su file"},
 		{"C", "Verifica stato degli stream"},
 		{"U", "Aggiorna all'ultima release"},
-		{"F1", "Espandi / comprimi barra comandi"},
 		{"?", "Questo aiuto"},
 		{"q", "Esci"},
 	}},
@@ -2234,42 +2230,62 @@ func highlightMatch(name, query string) string {
 		stWhite.Render(string(nameR[idx+len(queryR):]))
 }
 
-// wrapActionItems dispone i suggerimenti dei tasti su più righe entro innerW.
-func wrapActionItems(allItems []string, innerW int) []string {
+// wrapActionGroups dispone i gruppi di suggerimenti su più righe entro innerW,
+// separando i gruppi con una barra verticale e senza spezzare le voci.
+func wrapActionGroups(groups [][]string, innerW int) []string {
 	var wrapped []string
 	var cur strings.Builder
 	cur.WriteByte(' ')
 	curW := 1
-	for _, item := range allItems {
-		w := lipgloss.Width(item)
-		sep := ""
-		sepW := 0
+	flush := func() {
 		if curW > 1 {
-			sep = "  "
-			sepW = 2
-		}
-		if curW+sepW+w > innerW && curW > 1 {
 			wrapped = append(wrapped, cur.String())
-			cur.Reset()
-			cur.WriteByte(' ')
-			cur.WriteString(item)
-			curW = 1 + w
-		} else {
+		}
+		cur.Reset()
+		cur.WriteByte(' ')
+		curW = 1
+	}
+	itemWidth := func(s string) int { return lipgloss.Width(s) }
+
+	for gi, group := range groups {
+		if len(group) == 0 {
+			continue
+		}
+		if gi > 0 && curW > 1 {
+			firstW := itemWidth(group[0])
+			sepW := 3 // "  │"
+			if curW+sepW+2+firstW > innerW {
+				flush()
+			} else {
+				cur.WriteString("  ")
+				cur.WriteString(stDim.Render("│"))
+				curW += sepW
+			}
+		}
+		for _, item := range group {
+			w := itemWidth(item)
+			sep := ""
+			sepW := 0
+			if curW > 1 {
+				sep = "  "
+				sepW = 2
+			}
+			if curW+sepW+w > innerW && curW > 1 {
+				flush()
+				sep = ""
+				sepW = 0
+			}
 			cur.WriteString(sep)
 			cur.WriteString(item)
 			curW += sepW + w
 		}
 	}
-	if curW > 1 {
-		wrapped = append(wrapped, cur.String())
-	}
-
+	flush()
 	return wrapped
 }
 
-// actionItems elenca i suggerimenti dei tasti. In modalità compatta mostra
-// solo i comandi principali; F1 espande la barra a tutti i comandi.
-func actionItems(color, hasUpdate, expanded bool) []string {
+// actionItems elenca tutti i suggerimenti dei tasti, ordinati per gruppi logici.
+func actionItems(color, hasUpdate bool) [][]string {
 	kc := func(k, label string) string {
 		if color {
 			return stKeyCap.Render(k) + " " + stMuted.Render(label)
@@ -2277,41 +2293,37 @@ func actionItems(color, hasUpdate, expanded bool) []string {
 		return "[" + k + "] " + label
 	}
 
-	items := []string{
+	playback := []string{
 		kc("Spazio", "Play/Pausa"),
+		kc("x", "Stop"),
 		kc("n/N", "Succ/Prec"),
+		kc("+/-", "Volume"),
+		kc("m", "Muto"),
+	}
+	search := []string{
 		kc("/", "Cerca"),
 		kc("b", "Browser"),
 		kc("g", "Gruppi"),
+		kc("h", "Cronologia"),
+	}
+	playlist := []string{
 		kc("a/E", "Aggiungi/Mod"),
 		kc("o/O", "M3U/Audio"),
-		kc("e", "EQ"),
-		kc("T", "Tema"),
-		kc("?", "Aiuto"),
-		kc("q", "Esci"),
-	}
-	if hasUpdate {
-		items = append(items, kc("U", "Aggiorna"))
-	}
-	if !expanded {
-		return append(items, kc("F1", "Tutti i comandi"))
-	}
-	extra := []string{
-		kc("x", "Stop"),
-		kc("+/-", "Volume"),
-		kc("m", "Muto"),
 		kc("*", "Preferito"),
 		kc("f", "Solo preferiti"),
 		kc("d/u", "Rimuovi/Annulla"),
+		kc("C", "Verifica"),
+	}
+	tools := []string{
+		kc("e", "EQ"),
 		kc("r", "Registra"),
 		kc("z", "Sleep"),
-		kc("C", "Verifica stream"),
-		kc("A", "Riconnessione"),
-		kc("h", "Cronologia"),
-		kc("s", "Esporta"),
-		kc("t", "Notifiche"),
-		kc("l", "Log"),
-		kc("F1", "Meno comandi"),
+		kc("T", "Tema"),
+		kc("A", "Riconn."),
 	}
-	return append(items, extra...)
+	if hasUpdate {
+		tools = append(tools, kc("U", "Aggiorna"))
+	}
+	tools = append(tools, kc("?", "Aiuto"), kc("q", "Esci"))
+	return [][]string{playback, search, playlist, tools}
 }

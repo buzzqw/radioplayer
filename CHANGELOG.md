@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.13 — 2026-12-21
+
+### Correzioni
+
+- **Barra comandi**: tutte le scorciatoie sono nuovamente sempre visibili,
+  riordinate in gruppi logici (riproduzione, ricerca, playlist, strumenti) con
+  separatori visivi.
+
 ## 4.0.12 — 2026-12-21
 
 ### Novità

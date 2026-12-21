@@ -433,7 +433,6 @@ http://icestreaming.rai.it/1.mp3
 | `a` · `E` | Aggiungi / modifica stazione (`←`/`→` `Home`/`End` `Delete` nell'editor) |
 | `o` · `O` | Cambia file M3U · cambia output audio |
 | `C` | Verifica lo stato degli stream |
-| `F1` | Espandi / comprimi la barra dei comandi |
 | `?` | Schermata aiuto (scorribile con `↑` `↓` `PgUp` `PgDn` `Home` `End`) |
 | `b` | Apre la ricerca RadioBrowser.info |
 | `r` | Avvia / ferma registrazione, con file `.cue` *(richiede ffmpeg)* |

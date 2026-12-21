@@ -237,13 +237,10 @@ func TestHelpScrollAndHintToggle(t *testing.T) {
 	if p.Snapshot().ShowHelpOverlay || m.helpScroll != 0 {
 		t.Fatal("expected help to close and scroll to reset")
 	}
-	m.handleKey(tea.KeyMsg{Type: tea.KeyF1})
-	expanded := m.View()
-	if !m.showAllHints || !strings.Contains(expanded, "Solo preferiti") {
-		t.Fatal("expected F1 to expand the action bar")
-	}
-	m.handleKey(tea.KeyMsg{Type: tea.KeyF1})
-	if m.showAllHints {
-		t.Fatal("expected second F1 to collapse the action bar")
+	mainView := m.View()
+	for _, label := range []string{"Play/Pausa", "Browser", "Cronologia", "Aggiungi/Mod", "Solo preferiti", "Rimuovi/Annulla", "Registra", "Riconn.", "Aiuto", "Esci"} {
+		if !strings.Contains(mainView, label) {
+			t.Fatalf("expected all shortcuts visible in main view, missing %q:\n%s", label, mainView)
+		}
 	}
 }
