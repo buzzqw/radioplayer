@@ -32,6 +32,8 @@ type Model struct {
 	lastClickAt time.Time
 	lastClickID int
 	now         func() time.Time
+	recentFocus bool
+	recentIndex int
 }
 
 // NewModel creates a BubbleTea Model wrapping p.
@@ -45,6 +47,42 @@ func NewModel(p *player.RadioPlayer) Model {
 		lastClickID: -1,
 		now:         time.Now,
 	}
+}
+
+func (m Model) recentVisibleCount(snap player.Snapshot) int {
+	_, _, _, bodyH, _, _, isSplit := m.mainGeometry(snap)
+	if !isSplit || len(snap.RecentHistory) == 0 {
+		return 0
+	}
+	_, feedH := inspectorFeedHeights(bodyH)
+	if feedH < 3 {
+		return 0
+	}
+	return minInt(len(snap.RecentHistory), maxInt(1, feedH-2))
+}
+
+func (m *Model) openRecentSelection(snap player.Snapshot) {
+	maxItems := m.recentVisibleCount(snap)
+	if maxItems <= 0 {
+		return
+	}
+	idx := m.recentIndex
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= maxItems {
+		idx = maxItems - 1
+	}
+	e := snap.RecentHistory[len(snap.RecentHistory)-1-idx]
+	query := strings.TrimSpace(e.Song)
+	if artist := strings.TrimSpace(e.Artist); artist != "" {
+		if query != "" {
+			query = artist + " - " + query
+		} else {
+			query = artist
+		}
+	}
+	m.player.SearchTrackInBrowser(query)
 }
 
 func (m Model) nowTime() time.Time {
@@ -312,12 +350,31 @@ func (m *Model) handleMouse(msg tea.MouseMsg) {
 		return
 	}
 
-	// Click in Main View Stations list
+	// Click in Main View Stations list / Recent tracks panel
 	if !snap.ShowHelpOverlay && !snap.ShowHistoryOverlay && !snap.ShowUpdateOverlay {
 		_, _, _, stationsH, _, leftW, isSplit := m.mainGeometry(snap)
 		if isSplit && msg.X >= leftW {
+			inspectorH, _ := inspectorFeedHeights(stationsH)
+			maxItems := m.recentVisibleCount(snap)
+			rowY := msg.Y - (8 + inspectorH + 1)
+			if rowY >= 0 && rowY < maxItems {
+				now := m.nowTime()
+				clickID := -(rowY + 1)
+				doubleClick := clickID == m.lastClickID && now.Sub(m.lastClickAt) < 400*time.Millisecond
+				m.recentFocus = true
+				m.recentIndex = rowY
+				if doubleClick {
+					m.openRecentSelection(snap)
+					m.lastClickID = -1
+				} else {
+					m.lastClickID = clickID
+					m.lastClickAt = now
+				}
+			}
 			return
 		}
+		m.recentFocus = false
+		m.recentIndex = 0
 		// Header(3) + NowPlaying(5) + StationsTopBorder(1) = Y 9
 		rowY := msg.Y - 9
 		visibleRows := maxInt(3, stationsH-2)
@@ -683,10 +740,50 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 		return false
 	}
 
+	if m.recentFocus {
+		maxItems := m.recentVisibleCount(snap)
+		if maxItems <= 0 {
+			m.recentFocus = false
+			m.recentIndex = 0
+		} else {
+			if m.recentIndex >= maxItems {
+				m.recentIndex = maxItems - 1
+			}
+			switch keyStr {
+			case "up", "shift+tab":
+				m.recentIndex = (m.recentIndex - 1 + maxItems) % maxItems
+				return false
+			case "down", "tab":
+				m.recentIndex = (m.recentIndex + 1) % maxItems
+				return false
+			case "enter":
+				m.openRecentSelection(snap)
+				return false
+			case "esc":
+				m.recentFocus = false
+				m.recentIndex = 0
+				return false
+			}
+			// Any other key leaves the recent feed focus and is handled normally.
+			m.recentFocus = false
+			m.recentIndex = 0
+		}
+	}
+
 	// 6. Normal mode keybindings
 	switch keyStr {
 	case "q", "Q":
 		return true
+	case "tab":
+		if maxItems := m.recentVisibleCount(snap); maxItems > 0 {
+			m.recentFocus = true
+			m.recentIndex = 0
+		}
+	case "shift+tab":
+		if maxItems := m.recentVisibleCount(snap); maxItems > 0 {
+			m.recentFocus = true
+			m.recentIndex = maxItems - 1
+		}
 	case "p", "P", " ", "enter":
 		m.player.TogglePlayPause()
 	case "x", "X":
@@ -1525,16 +1622,21 @@ func (m Model) renderSmartSearchStations(snap player.Snapshot, boxWidth, boxHeig
 	return renderTitledBox(title, strings.Join(lines, "\n"), colViolet, boxWidth, boxHeight)
 }
 
-func (m Model) renderInspectorAndFeed(snap player.Snapshot, boxWidth, boxHeight int) string {
-	inspectorH := minInt(maxInt(5, boxHeight/2), 13)
+func inspectorFeedHeights(boxHeight int) (inspectorH, feedH int) {
+	inspectorH = minInt(maxInt(5, boxHeight/2), 13)
 	if boxHeight < 7 {
 		inspectorH = boxHeight
 	}
-	feedH := boxHeight - inspectorH
+	feedH = boxHeight - inspectorH
 	if boxHeight >= 7 && feedH < 3 {
 		feedH = 3
 		inspectorH = boxHeight - feedH
 	}
+	return inspectorH, feedH
+}
+
+func (m Model) renderInspectorAndFeed(snap player.Snapshot, boxWidth, boxHeight int) string {
+	inspectorH, feedH := inspectorFeedHeights(boxHeight)
 
 	innerW := maxInt(16, boxWidth-4)
 	var detLines []string
@@ -1626,6 +1728,16 @@ func (m Model) renderInspectorAndFeed(snap player.Snapshot, boxWidth, boxHeight 
 		feedLines = append(feedLines, ansi.Truncate(stDimItalic.Render("Nessun brano recente registrato"), innerW, "…"))
 	} else {
 		shown := 0
+		selected := m.recentIndex
+		if selected < 0 {
+			selected = 0
+		}
+		if selected >= maxItems {
+			selected = maxItems - 1
+		}
+		if selected >= len(recent) {
+			selected = len(recent) - 1
+		}
 		for i := len(recent) - 1; i >= 0 && shown < maxItems; i-- {
 			e := recent[i]
 			ts := "     "
@@ -1636,12 +1748,23 @@ func (m Model) renderInspectorAndFeed(snap player.Snapshot, boxWidth, boxHeight 
 			if e.Artist != "" {
 				label = e.Artist + " - " + e.Song
 			}
-			feedLines = append(feedLines, stDim.Render(ts)+" "+stWhite.Render(truncateDisplay(label, maxInt(10, innerW-6))))
+			label = truncateDisplay(label, maxInt(8, innerW-8))
+			marker := " "
+			if m.recentFocus && shown == selected {
+				marker = "▸"
+				feedLines = append(feedLines, stSelectRow.Render(padRightTo(marker+ts+" "+label, innerW)))
+			} else {
+				feedLines = append(feedLines, stDim.Render(marker+ts)+" "+stWhite.Render(label))
+			}
 			shown++
 		}
 	}
 
-	feedBox := renderTitledBox(stCyanBold.Render("📜 Brani Recenti"), strings.Join(feedLines, "\n"), colBorder, boxWidth, feedH)
+	feedTitle := stCyanBold.Render("📜 Brani Recenti")
+	if m.recentFocus {
+		feedTitle += "  " + stAmber.Render("[↑/↓ ↵]")
+	}
+	feedBox := renderTitledBox(feedTitle, strings.Join(feedLines, "\n"), colBorder, boxWidth, feedH)
 	return inspectorBox + "\n" + feedBox
 }
 
@@ -2082,6 +2205,7 @@ var helpSections = []helpSection{
 		{"g / G", "Scegli / cicla gruppo"},
 		{"f / *", "Solo preferiti / aggiungi"},
 		{"Click / doppio click", "Seleziona / Play-Pausa"},
+		{"Tab / Shift+Tab", "Brani recenti: ↵ cerca"},
 	}},
 	{"Playlist e ricerca", []helpRow{
 		{"/", "Cerca playlist/RadioBrowser"},
@@ -2343,6 +2467,7 @@ func actionItems(color, hasUpdate bool) [][]string {
 		kc("b", "Browser"),
 		kc("g", "Gruppi"),
 		kc("h", "Cronologia"),
+		kc("Tab", "Brani recenti"),
 	}
 	playlist := []string{
 		kc("a/E", "Aggiungi/Mod"),

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.16 — 2026-12-21
+
+### Novità
+
+- Pannello **Brani Recenti** interattivo: `Tab`/`Shift+Tab` o click per
+  selezionare un brano, `↑`/`↓` per spostarsi, `Invio` (o doppio click) per
+  aprire il browser con la ricerca del brano.
+
 ## 4.0.15 — 2026-12-21
 
 ### Usabilità e prestazioni

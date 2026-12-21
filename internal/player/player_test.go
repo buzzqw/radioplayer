@@ -1,6 +1,7 @@
 package player
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,5 +262,25 @@ func TestClearQueries(t *testing.T) {
 	p.ClearHistorySearch()
 	if p.HistorySearchQuery != "" || p.HistorySelectedIdx != 0 {
 		t.Fatalf("history search not cleared: %q idx=%d", p.HistorySearchQuery, p.HistorySelectedIdx)
+	}
+}
+
+func TestSearchTrackInBrowser(t *testing.T) {
+	p := newTestPlayer(t)
+	oldOpen := openURLFn
+	t.Cleanup(func() { openURLFn = oldOpen })
+
+	var opened string
+	openURLFn = func(raw string) error {
+		opened = raw
+		return nil
+	}
+	p.SearchTrackInBrowser("Daft Punk - One More Time")
+	if opened == "" {
+		t.Fatal("browser non aperto")
+	}
+	u, err := url.Parse(opened)
+	if err != nil || u.Host != "www.google.com" || u.Query().Get("q") != "Daft Punk - One More Time" {
+		t.Fatalf("URL ricerca inatteso: %q (err=%v)", opened, err)
 	}
 }

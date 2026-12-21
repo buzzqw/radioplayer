@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -747,6 +748,22 @@ func (p *RadioPlayer) TuneSelectedHistoryStation() {
 	p.mu.Unlock()
 
 	p.PlaySelected()
+}
+
+// SearchTrackInBrowser opens the default browser with a web search for the
+// given artist/song query.
+func (p *RadioPlayer) SearchTrackInBrowser(query string) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		p.ShowTempMessage("❌ Nessun brano da cercare")
+		return
+	}
+	searchURL := "https://www.google.com/search?q=" + url.QueryEscape(query)
+	if err := openURLFn(searchURL); err != nil {
+		p.ShowTempMessage("❌ Impossibile aprire il browser: " + err.Error())
+		return
+	}
+	p.ShowTempMessage("🌐 Ricerca browser: " + query)
 }
 
 // ---------------------------------------------------------------------------

@@ -232,7 +232,7 @@ Ricerca globale su 40.000+ stazioni direttamente dal terminale:
 | ➕ | Aggiunta al M3U da RadioBrowser con controllo duplicati automatico |
 | 👂 | Anteprima di una stazione prima di salvarla |
 | 🔴 | Registrazione dello stream con ffmpeg, fallback automatico a `stream-record` di MPV |
-| 📜 | Cronologia brani (ultimi 100), persistente e esportabile in JSON |
+| 📜 | Cronologia brani (ultimi 100), persistente e esportabile in JSON; brani recenti cliccabili con ricerca nel browser (`↵`) |
 | 🔔 | Notifiche desktop native al cambio brano (`notify-send` / Toast) |
 | 📝 | Logging su file rotante, attivabile a runtime senza riavvio |
 | ⚙️ | **Configurazione persistente** (`~/.config/radioplayer/config.json`) |
@@ -416,6 +416,8 @@ http://icestreaming.rai.it/1.mp3
 |-------|--------|
 | `↑` `↓` · rotella | Seleziona stazione (nella vista filtrata) |
 | Click / doppio click | Seleziona / Play-Pausa sulla stazione |
+| `Tab` / `Shift+Tab` | Seleziona il brano recente successivo/precedente; `↵` apre la ricerca nel browser |
+| Click sul brano recente | Seleziona il brano (doppio click apre subito la ricerca nel browser) |
 | `Shift`+`↑` `↓` | Riordina la stazione nella playlist |
 | `PgUp` `PgDn` | Salta di 5 stazioni |
 | `Home` `End` | Prima / ultima stazione visibile |

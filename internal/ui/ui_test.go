@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/buzzqw/radioplayer/internal/metadata"
 	"github.com/buzzqw/radioplayer/internal/models"
 	"github.com/buzzqw/radioplayer/internal/player"
 	tea "github.com/charmbracelet/bubbletea"
@@ -268,5 +269,50 @@ func TestHelpWideUsesTwoColumnsWithAllSections(t *testing.T) {
 	}
 	if strings.Contains(out, "[1–") {
 		t.Fatalf("la guida a 110x30 non dovrebbe richiedere scroll:\n%s", out)
+	}
+}
+
+func TestRecentTracksKeyboardAndMouseSelection(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State:            models.PlayerState{Volume: 50, PlayingStationIndex: -1},
+		Stations:         []models.RadioStation{{Name: "Jazz FM", URL: "http://jazz.example.com/live"}},
+		Favorites:        map[string]bool{},
+		History:          metadata.NewHistory(10),
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: true},
+	}
+	p.History.Add("Artist One", "Song One", "Jazz FM")
+	p.History.Add("Artist Two", "Song Two", "Jazz FM")
+	m := NewModel(p)
+	m.width, m.height = 120, 36
+
+	m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	if !m.recentFocus || m.recentIndex != 0 {
+		t.Fatalf("Tab should focus newest recent track: focus=%v idx=%d", m.recentFocus, m.recentIndex)
+	}
+	if view := m.View(); !strings.Contains(view, "[↑/↓ ↵]") {
+		t.Fatalf("expected recent focus hint in view:\n%s", view)
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
+	if m.recentIndex != 1 {
+		t.Fatalf("Down should select older track, got idx=%d", m.recentIndex)
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.recentFocus {
+		t.Fatal("Esc should leave recent focus")
+	}
+
+	// Click the newest row of the recent feed in the right panel.
+	_, _, _, bodyH, _, leftW, _ := m.mainGeometry(p.Snapshot())
+	inspectorH, _ := inspectorFeedHeights(bodyH)
+	m.handleMouse(tea.MouseMsg{
+		X:      leftW + 3,
+		Y:      8 + inspectorH + 1,
+		Action: tea.MouseActionPress,
+		Button: tea.MouseButtonLeft,
+	})
+	if !m.recentFocus || m.recentIndex != 0 {
+		t.Fatalf("click on recent feed should select newest track: focus=%v idx=%d", m.recentFocus, m.recentIndex)
 	}
 }
