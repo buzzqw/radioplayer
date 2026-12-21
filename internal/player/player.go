@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/buzzqw/radioplayer/internal/config"
+	"github.com/buzzqw/radioplayer/internal/fileutil"
 	"github.com/buzzqw/radioplayer/internal/logging"
 	"github.com/buzzqw/radioplayer/internal/m3u"
 	"github.com/buzzqw/radioplayer/internal/metadata"
@@ -1900,18 +1901,10 @@ func (p *RadioPlayer) saveM3UFileLocked() bool {
 	}
 	p.fileMu.Lock()
 	defer p.fileMu.Unlock()
-	tmpPath := p.M3UFilePath + ".tmp"
 	content := m3u.Serialize(p.Stations)
-	if err := os.WriteFile(tmpPath, []byte(content), 0o644); err != nil {
+	if err := fileutil.WriteFileAtomic(p.M3UFilePath, []byte(content), 0o644); err != nil {
 		logging.Default().Error("Errore salvataggio M3U: %v", err)
 		p.showTempMessageLocked(fmt.Sprintf("❌ Errore salvataggio M3U: %v", err))
-		_ = os.Remove(tmpPath)
-		return false
-	}
-	if err := os.Rename(tmpPath, p.M3UFilePath); err != nil {
-		logging.Default().Error("Errore rename M3U: %v", err)
-		p.showTempMessageLocked(fmt.Sprintf("❌ Errore salvataggio M3U: %v", err))
-		_ = os.Remove(tmpPath)
 		return false
 	}
 	return true
@@ -2251,7 +2244,7 @@ func (p *RadioPlayer) AddStationToM3U(station models.RadioStation) bool {
 	p.refreshGroupsLocked()
 	p.showTempMessageLocked("✅ Aggiunta: " + station.Name)
 	p.mu.Unlock()
-	logging.Default().Info("Aggiunta al M3U: %s — %s", station.Name, station.URL)
+	logging.Default().Info("Aggiunta al M3U: %s — %s", station.Name, logging.RedactURL(station.URL))
 	p.notifyUI()
 	return true
 }

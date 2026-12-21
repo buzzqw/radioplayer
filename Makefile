@@ -7,7 +7,7 @@ VERSION := dev
 endif
 LDFLAGS := -s -w -X github.com/buzzqw/radioplayer/internal/models.Version=$(VERSION)
 
-.PHONY: hooks version package-windows all all-arm64 test build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
+.PHONY: hooks version package-windows all all-arm64 test fmt lint cover install uninstall release build-linux build-linux-arm64 build-windows build-freebsd build-freebsd-arm64 clean
 
 all: build-linux build-windows build-freebsd build-linux-arm64 build-freebsd-arm64
 
@@ -39,11 +39,38 @@ hooks:
 version:
 	@echo $(VERSION)
 
+fmt:
+	gofmt -w $$(git ls-files '*.go')
+
+lint:
+	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+	go vet ./...
+	GOOS=windows go vet ./...
+	GOOS=freebsd go vet ./...
+
 test:
 	go vet ./...
 	GOOS=windows go vet ./...
 	GOOS=freebsd go vet ./...
-	go test -race -v ./...
+	go test -race -coverprofile=coverage.out ./...
+
+cover:
+	go test -race -coverprofile=coverage.out ./...
+	go tool cover -func=coverage.out | tail -n 1
+
+install:
+	./install.sh
+
+uninstall:
+	./install.sh --uninstall
+
+# Crea il tag della versione e lo pubblica. Richiede un albero pulito.
+release:
+	@test -n "$(VERSION)" || (echo "Versione non determinata: crea prima il commit" >&2; exit 1)
+	@test -z "$$(git status --porcelain)" || (echo "Albero di lavoro non pulito" >&2; exit 1)
+	git tag -a "v$(VERSION)" -m "Release v$(VERSION)"
+	git push origin main
+	git push origin "v$(VERSION)"
 
 build-linux:
 	mkdir -p dist
@@ -66,4 +93,4 @@ build-freebsd-arm64:
 	CGO_ENABLED=0 GOOS=freebsd GOARCH=arm64 go build -trimpath -ldflags="$(LDFLAGS)" -o dist/$(APP)-freebsd-arm64 $(PKG)
 
 clean:
-	rm -rf dist/
+	rm -rf dist/ coverage.out

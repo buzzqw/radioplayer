@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/buzzqw/radioplayer/internal/fileutil"
 	"github.com/buzzqw/radioplayer/internal/logging"
 	"github.com/buzzqw/radioplayer/internal/models"
 )
@@ -91,15 +91,12 @@ func (h *History) Export(path string) error {
 	copy(snapshot, h.entries)
 	h.mu.Unlock()
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o644)
+	return fileutil.WriteFileAtomic(path, data, 0o600)
 }
 
 // Load loads history from a JSON file, ignoring invalid entries.
@@ -167,7 +164,7 @@ func (m *Monitor) Start(url string) {
 	m.cancel = cancel
 	m.mu.Unlock()
 
-	logging.Default().Info("Avviato monitoraggio metadata per: %s", url)
+	logging.Default().Info("Avviato monitoraggio metadata per: %s", logging.RedactURL(url))
 	go m.loop(ctx, gen, url)
 }
 

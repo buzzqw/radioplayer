@@ -118,3 +118,15 @@ func TestGetConfigDirForOS(t *testing.T) {
 		t.Fatalf("unexpected freebsd config dir: %s", bsd)
 	}
 }
+
+func TestEveryThemeSurvivesSanitize(t *testing.T) {
+	for _, name := range []string{"cyber", "nord", "gruvbox", "emerald", "contrast"} {
+		cfg := SanitizeConfig(map[string]any{"theme": name})
+		if cfg.Theme != name {
+			t.Fatalf("theme %q became %q", name, cfg.Theme)
+		}
+	}
+	if cfg := SanitizeConfig(map[string]any{"theme": "unknown"}); cfg.Theme != "cyber" {
+		t.Fatalf("unknown theme should fall back to cyber, got %q", cfg.Theme)
+	}
+}

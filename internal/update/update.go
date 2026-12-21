@@ -16,6 +16,10 @@ import (
 // LatestURL is the GitHub API endpoint for the latest release.
 const LatestURL = "https://api.github.com/repos/buzzqw/radioplayer/releases/latest"
 
+const maxReleaseJSONBytes = 1 << 20
+
+var apiHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
 // Asset is one file attached to a GitHub release.
 type Asset struct {
 	Name string `json:"name"`
@@ -50,7 +54,7 @@ func Latest(ctx context.Context, url string) (Release, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "RadioPlayerM3U")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiHTTPClient.Do(req)
 	if err != nil {
 		return Release{}, err
 	}
@@ -59,7 +63,7 @@ func Latest(ctx context.Context, url string) (Release, error) {
 		return Release{}, fmt.Errorf("GitHub ha risposto HTTP %d", resp.StatusCode)
 	}
 	var r Release
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&r); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReleaseJSONBytes)).Decode(&r); err != nil {
 		return Release{}, err
 	}
 	if r.Tag == "" {

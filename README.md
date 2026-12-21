@@ -322,8 +322,16 @@ make build-windows        # dist/radioplayer-windows-amd64.exe (senza mpv)
 make package-windows      # dist/radioplayer-windows-amd64.zip (con mpv.exe)
 make build-freebsd        # (e build-freebsd-arm64)
 make all                  # tutte le piattaforme
-make test                 # go vet + go test -race
+make test                 # go vet + go test -race con copertura
+make fmt / make lint      # formattazione / controlli statici
+make cover                # riepilogo copertura
+make install              # esegue ./install.sh
+make uninstall            # ./install.sh --uninstall
+make release              # crea e pubblica il tag della versione corrente
 ```
+
+`./install.sh` supporta anche `--uninstall` e `--help`, verifica la versione di
+Go richiesta da `go.mod` e la piattaforma (Linux/FreeBSD).
 
 Per installare nel `PATH`: `go install github.com/buzzqw/radioplayer/cmd/radioplayer@latest`.
 

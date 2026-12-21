@@ -2,12 +2,14 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/buzzqw/radioplayer/internal/fileutil"
+	"github.com/buzzqw/radioplayer/internal/theme"
 )
 
 // Config represents persistent user preferences.
@@ -50,7 +52,7 @@ func DefaultConfig() Config {
 		LastStation:    nil,
 		EqPresetIdx:    0,
 		AutoReconnect:  true,
-		Theme:          "cyber",
+		Theme:          theme.Default,
 		CheckUpdates:   true,
 	}
 }
@@ -202,22 +204,28 @@ func SanitizeConfig(raw map[string]any) Config {
 	}
 
 	if t, ok := raw["theme"].(string); ok {
-		switch strings.ToLower(strings.TrimSpace(t)) {
-		case "cyber", "nord", "gruvbox", "emerald":
-			cfg.Theme = strings.ToLower(strings.TrimSpace(t))
+		if normalized := theme.Normalize(t); normalized != "" {
+			cfg.Theme = normalized
 		}
 	}
 
 	if favs, ok := raw["favorites"].([]any); ok {
 		out := make([]string, 0, len(favs))
+		seen := make(map[string]struct{}, len(favs))
 		for _, item := range favs {
-			if item == nil {
+			s, ok := item.(string)
+			if !ok {
 				continue
 			}
-			s := fmt.Sprint(item)
-			if s != "" {
-				out = append(out, s)
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
 			}
+			if _, dup := seen[s]; dup {
+				continue
+			}
+			seen[s] = struct{}{}
+			out = append(out, s)
 		}
 		cfg.Favorites = out
 	}
@@ -250,10 +258,6 @@ func SaveConfig(cfg Config) error {
 
 // SaveConfigTo writes configuration atomically to the given file path.
 func SaveConfigTo(path string, cfg Config) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	if cfg.Favorites == nil {
 		cfg.Favorites = []string{}
 	}
@@ -262,32 +266,5 @@ func SaveConfigTo(path string, cfg Config) error {
 		return err
 	}
 	payload = append(payload, '\n')
-
-	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}
-
-	if _, err := tmp.Write(payload); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return fileutil.WriteFileAtomic(path, payload, 0o600)
 }

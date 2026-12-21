@@ -1,5 +1,32 @@
 # Changelog
 
+## 4.0.14 — 2026-12-21
+
+### Correzioni e sicurezza
+
+- Centralizzato l'elenco dei temi in `internal/theme`: il tema `contrast` non
+  viene più perso al riavvio.
+- Redatte credenziali, query string e frammenti dagli URL nei log.
+- Risolte due data race: cache di `mpv.Binary()`/`ResetBinary()` e fallback TLS
+  del client RadioBrowser.
+- Scrittura atomica anche per configurazione, cronologia e playlist M3U;
+  configurazione e cronologia salvate con permessi `0600`.
+- Limite massimo di dimensione per il download degli aggiornamenti e di mpv,
+  con client HTTP e timeout espliciti.
+- `SanitizeConfig` accetta solo stringhe per i preferiti e rimuove i duplicati.
+
+### Strumenti e qualità
+
+- Nuovi target `make fmt`, `lint`, `cover`, `install`, `uninstall`, `release`.
+- `install.sh`: controllo piattaforma e versione Go, opzioni `--help` e
+  `--uninstall`.
+- CI: verifica moduli (`go mod verify`, `go mod tidy -diff`), `shellcheck`,
+  copertura e `govulncheck` con versione fissata.
+- Fuzz test per parser M3U, configurazione, query RadioBrowser e metadati ICY.
+- Test extra per tema config, URL redatti, scritture atomiche, download
+  oversized e concorrenza di `mpv.Binary()`.
+- Clock iniettabile nel modello UI per test deterministici.
+
 ## 4.0.13 — 2026-12-21
 
 ### Correzioni

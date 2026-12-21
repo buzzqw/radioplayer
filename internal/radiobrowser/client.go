@@ -56,7 +56,7 @@ type rbStation struct {
 // API is a client for RadioBrowser.info with mirror failover, caching, and optional TLS fallback.
 type API struct {
 	StrictTLS   bool
-	TLSInsecure bool
+	tlsInsecure bool
 
 	mu           sync.Mutex
 	lastError    string
@@ -177,7 +177,9 @@ func (a *API) getJSONCtx(ctx context.Context, path string, params url.Values) ([
 							"RadioBrowser: certificato TLS non valido su %s, riprovo senza verifica (usare --strict-tls per impedirlo)",
 							base,
 						)
-						a.TLSInsecure = true
+						a.mu.Lock()
+						a.tlsInsecure = true
+						a.mu.Unlock()
 						verify = false
 						continue
 					}

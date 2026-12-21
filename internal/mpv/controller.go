@@ -121,7 +121,7 @@ func (c *Controller) Start(streamURL string, volume int) bool {
 	// "--" ends option parsing: a URL starting with "-" can never become an mpv option.
 	args = append(args, "--", streamURL)
 
-	logging.Default().Info("Avvio MPV: %s %s", Binary(), strings.Join(args, " "))
+	logging.Default().Info("Avvio MPV: %s (volume %d) %s", Binary(), volume, logging.RedactURL(streamURL))
 
 	cmd := exec.Command(Binary(), args...)
 	configureProcess(cmd)

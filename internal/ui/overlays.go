@@ -4,27 +4,27 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/buzzqw/radioplayer/internal/models"
 	"github.com/buzzqw/radioplayer/internal/player"
+	"github.com/buzzqw/radioplayer/internal/theme"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
 var currentAppliedTheme string
 
-func applyTheme(theme string) {
-	if theme == "" {
-		theme = "cyber"
+func applyTheme(themeName string) {
+	if themeName == "" {
+		themeName = theme.Default
 	}
-	if theme == currentAppliedTheme {
+	if themeName == currentAppliedTheme {
 		return
 	}
-	currentAppliedTheme = theme
+	currentAppliedTheme = themeName
 	resetMemo()
 
-	switch theme {
+	switch themeName {
 	case "nord":
 		colCyan = lipgloss.Color("#88C0D0")
 		colViolet = lipgloss.Color("#B48EAD")
@@ -286,7 +286,7 @@ func (m Model) renderUpdate(snap player.Snapshot) string {
 	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	spin := spinnerFrames[0]
 	if !m.noAnimation {
-		spin = spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+		spin = spinnerFrames[int(m.nowTime().UnixMilli()/125)%len(spinnerFrames)]
 	}
 
 	var lines []string

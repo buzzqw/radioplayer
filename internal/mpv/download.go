@@ -38,6 +38,9 @@ func ManagedDir() string {
 // ProgressFunc reports download progress; total is -1 when unknown.
 type ProgressFunc func(done, total int64)
 
+// maxArchiveBytes bounds the downloaded mpv archive size.
+const maxArchiveBytes = 200 << 20
+
 // Download fetches a .7z archive from url, verifies its SHA-256 and extracts
 // mpv.exe into destDir. Nothing is left in destDir if verification fails.
 func Download(ctx context.Context, url, wantSHA256, destDir string, progress ProgressFunc) error {
@@ -84,6 +87,9 @@ func fetch(ctx context.Context, url string, w io.Writer, progress ProgressFunc) 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download fallito: HTTP %d", resp.StatusCode)
 	}
+	if resp.ContentLength > maxArchiveBytes {
+		return "", fmt.Errorf("archivio troppo grande (%d byte, massimo %d)", resp.ContentLength, maxArchiveBytes)
+	}
 
 	h := sha256.New()
 	var done int64
@@ -91,6 +97,9 @@ func fetch(ctx context.Context, url string, w io.Writer, progress ProgressFunc) 
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			if done+int64(n) > maxArchiveBytes {
+				return "", fmt.Errorf("download supera il limite di %d byte", maxArchiveBytes)
+			}
 			if _, err := w.Write(buf[:n]); err != nil {
 				return "", err
 			}

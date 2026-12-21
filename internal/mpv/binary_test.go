@@ -3,6 +3,7 @@ package mpv
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -58,4 +59,25 @@ func TestResolveBinaryManagedDir(t *testing.T) {
 	if got := resolveBinary("", filepath.Join(exeDir, "radioplayer.exe"), managed, "windows"); got != mpv {
 		t.Fatalf("got %q, want %q", got, mpv)
 	}
+}
+
+func TestBinaryResetConcurrent(t *testing.T) {
+	t.Setenv(EnvBinary, "/bin/true")
+	ResetBinary()
+	t.Cleanup(ResetBinary)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				if got := Binary(); got != "/bin/true" {
+					t.Errorf("Binary() = %q", got)
+					return
+				}
+				ResetBinary()
+			}
+		}()
+	}
+	wg.Wait()
 }

@@ -31,6 +31,7 @@ type Model struct {
 	noAnimation bool
 	lastClickAt time.Time
 	lastClickID int
+	now         func() time.Time
 }
 
 // NewModel creates a BubbleTea Model wrapping p.
@@ -42,7 +43,15 @@ func NewModel(p *player.RadioPlayer) Model {
 		noEmoji:     p.Options.NoEmoji,
 		noAnimation: p.Options.NoAnimation,
 		lastClickID: -1,
+		now:         time.Now,
 	}
+}
+
+func (m Model) nowTime() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
 }
 
 // Run starts the BubbleTea TUI blocking until exit.
@@ -328,7 +337,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) {
 			}
 			if curLine == rowY {
 				idx := r.entry.GlobalIndex
-				now := time.Now()
+				now := m.nowTime()
 				doubleClick := idx == m.lastClickID && now.Sub(m.lastClickAt) < 400*time.Millisecond
 				if doubleClick && idx == snap.State.SelectedStationIndex {
 					m.player.TogglePlayPause()
@@ -910,7 +919,7 @@ func renderTitledBoxUncached(title, body string, borderColor lipgloss.Color, wid
 }
 
 func (m Model) renderHeader(snap player.Snapshot) string {
-	now := time.Now().Format("15:04:05")
+	now := m.nowTime().Format("15:04:05")
 	elapsed := time.Since(snap.SessionStartTime)
 	if elapsed < 0 {
 		elapsed = 0
@@ -1438,7 +1447,7 @@ func (m Model) renderSmartSearchStations(snap player.Snapshot, boxWidth, boxHeig
 	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	spin := spinnerFrames[0]
 	if !m.noAnimation {
-		spin = spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+		spin = spinnerFrames[int(m.nowTime().UnixMilli()/125)%len(spinnerFrames)]
 	}
 	hdrLabel := fmt.Sprintf("   ── 🌐 Scoperte Online (%d) ", len(snap.InlineDiscoveries))
 	if snap.InlineLoading {
@@ -1632,7 +1641,7 @@ func (m Model) buildActionLines(snap player.Snapshot) ([]string, lipgloss.Color)
 	cursor := "_"
 	if !m.noAnimation {
 		cursor = " "
-		if (time.Now().UnixMilli()/320)%2 == 0 {
+		if (m.nowTime().UnixMilli()/320)%2 == 0 {
 			cursor = "_"
 		}
 	}
@@ -1746,12 +1755,12 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 	spinnerFrames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	spinner := spinnerFrames[0]
 	if !m.noAnimation {
-		spinner = spinnerFrames[int(time.Now().UnixMilli()/125)%len(spinnerFrames)]
+		spinner = spinnerFrames[int(m.nowTime().UnixMilli()/125)%len(spinnerFrames)]
 	}
 	cursor := "_"
 	if !m.noAnimation {
 		cursor = " "
-		if (time.Now().UnixMilli()/400)%2 == 0 {
+		if (m.nowTime().UnixMilli()/400)%2 == 0 {
 			cursor = "_"
 		}
 	}

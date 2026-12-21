@@ -12,8 +12,9 @@ import (
 const EnvBinary = "RADIOPLAYER_MPV"
 
 var (
-	binaryOnce sync.Once
-	binaryPath string
+	binaryMu       sync.RWMutex
+	binaryPath     string
+	binaryResolved bool
 )
 
 // Binary returns the mpv executable to run. Lookup order:
@@ -25,16 +26,30 @@ var (
 // If nothing is found it returns "mpv" so the caller reports a normal
 // "not found" error.
 func Binary() string {
-	binaryOnce.Do(func() {
+	binaryMu.RLock()
+	if binaryResolved {
+		p := binaryPath
+		binaryMu.RUnlock()
+		return p
+	}
+	binaryMu.RUnlock()
+
+	binaryMu.Lock()
+	defer binaryMu.Unlock()
+	if !binaryResolved {
 		exe, _ := os.Executable()
 		binaryPath = resolveBinary(os.Getenv(EnvBinary), exe, ManagedDir(), runtime.GOOS)
-	})
+		binaryResolved = true
+	}
 	return binaryPath
 }
 
 // ResetBinary forgets the cached lookup, e.g. after downloading mpv.
 func ResetBinary() {
-	binaryOnce = sync.Once{}
+	binaryMu.Lock()
+	binaryPath = ""
+	binaryResolved = false
+	binaryMu.Unlock()
 }
 
 func resolveBinary(override, exePath, managedDir, goos string) string {

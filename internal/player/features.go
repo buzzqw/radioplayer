@@ -15,6 +15,7 @@ import (
 	"github.com/buzzqw/radioplayer/internal/models"
 	"github.com/buzzqw/radioplayer/internal/mpris"
 	"github.com/buzzqw/radioplayer/internal/mpv"
+	"github.com/buzzqw/radioplayer/internal/theme"
 )
 
 func (p *RadioPlayer) updateMPRIS() {
@@ -50,7 +51,7 @@ func (p *RadioPlayer) updateMPRIS() {
 // Themes
 // ---------------------------------------------------------------------------
 
-var themeOrder = []string{"cyber", "nord", "gruvbox", "emerald", "contrast"}
+var themeOrder = theme.Order
 
 // CycleTheme switches between color themes and persists to config.
 func (p *RadioPlayer) CycleTheme() {
