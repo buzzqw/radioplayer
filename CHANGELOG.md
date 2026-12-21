@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.18 — 2026-12-21
+
+### Novità
+
+- **Ricerca RadioBrowser** (`b`): con `E` si apre il file M3U attivo
+  nell'editor predefinito; quando l'editor viene chiuso, la playlist viene
+  ricaricata dal file e il Browse aggiorna le stazioni già presenti.
+
 ## 4.0.17 — 2026-12-21
 
 ### Novità

@@ -21,6 +21,11 @@ type RefreshMsg struct{}
 
 type tickMsg time.Time
 
+// editorDoneMsg is delivered after the external M3U editor exits.
+type editorDoneMsg struct {
+	err error
+}
+
 // Model implements tea.Model for RadioPlayer.
 type Model struct {
 	player      *player.RadioPlayer
@@ -34,6 +39,7 @@ type Model struct {
 	now         func() time.Time
 	recentFocus bool
 	recentIndex int
+	pendingCmd  tea.Cmd
 }
 
 // NewModel creates a BubbleTea Model wrapping p.
@@ -169,6 +175,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case RefreshMsg:
 		return m, nil
 
+	case editorDoneMsg:
+		m.player.ReloadCurrentM3U()
+		if msg.err != nil {
+			m.player.ShowTempMessage("❌ Editor: " + msg.err.Error())
+		}
+		return m, nil
+
 	case tickMsg:
 		m.player.ExpireTempMessage()
 		m.player.CheckSleepTimer()
@@ -182,7 +195,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.handleKey(msg) {
 			return m, tea.Quit
 		}
-		return m, nil
+		cmd := m.pendingCmd
+		m.pendingCmd = nil
+		return m, cmd
 	}
 	return m, nil
 }
@@ -499,6 +514,15 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.player.AddSelectedSearchStation()
 		case "ctrl+p":
 			m.player.PlaySelectedSearchPreview()
+		case "E":
+			cmd, err := m.player.M3UEditorCommand()
+			if err != nil {
+				m.player.ShowTempMessage("❌ " + err.Error())
+			} else {
+				m.pendingCmd = tea.ExecProcess(cmd, func(err error) tea.Msg {
+					return editorDoneMsg{err: err}
+				})
+			}
 		case "backspace":
 			m.player.BackspaceSearchQuery()
 		case "ctrl+u":
@@ -2042,6 +2066,7 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 		tabHint+
 		stCyanBold.Render("↵")+" Aggiungi  "+
 		previewHint+"  "+
+		stCyanBold.Render("E")+" Modifica M3U  "+
 		stCyanBold.Render("Ctrl+U")+" Pulisci  "+stCyanBold.Render("Esc")+" Torna", maxInt(16, m.width-4), "…")
 
 	return strings.Join([]string{
@@ -2220,6 +2245,7 @@ var helpSections = []helpSection{
 		{"b: F1/F2/F3", "Ordina voti/click/trend"},
 		{"b: ↵ Ctrl+P Tab", "Aggiungi / anteprima / +20"},
 		{"b: ↑/↓ PgUp/PgDn", "Naviga i risultati"},
+		{"b: E", "Apri il file M3U nell'editor"},
 		{"Esc", "Chiudi overlay / filtri"},
 	}},
 	{"Vista e strumenti", []helpRow{

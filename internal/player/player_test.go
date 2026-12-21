@@ -265,6 +265,54 @@ func TestClearQueries(t *testing.T) {
 	}
 }
 
+func TestReloadCurrentM3UAndEditorCommand(t *testing.T) {
+	p := newTestPlayer(t)
+	if _, err := p.M3UEditorCommand(); err == nil {
+		t.Fatal("expected error without an active M3U file")
+	}
+
+	dir := t.TempDir()
+	playlist := filepath.Join(dir, "radio.m3u")
+	if err := os.WriteFile(playlist, []byte(
+		"#EXTM3U\n#EXTINF:-1,Radio A\nhttp://a/1\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !p.LoadM3U(playlist) {
+		t.Fatal("failed to load initial M3U")
+	}
+
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "vim -f")
+	cmd, err := p.M3UEditorCommand()
+	if err != nil || cmd == nil {
+		t.Fatalf("expected editor command, got cmd=%v err=%v", cmd, err)
+	}
+	foundPath := false
+	for _, arg := range cmd.Args {
+		if arg == playlist {
+			foundPath = true
+			break
+		}
+	}
+	if !foundPath {
+		t.Fatalf("editor command does not reference playlist: %v", cmd.Args)
+	}
+
+	if err := os.WriteFile(playlist, []byte(
+		"#EXTM3U\n#EXTINF:-1,Radio A\nhttp://a/1\n#EXTINF:-1,Radio B\nhttp://b/2\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !p.ReloadCurrentM3U() {
+		t.Fatal("failed to reload M3U")
+	}
+	snap := p.Snapshot()
+	if len(snap.Stations) != 2 || snap.Stations[1].Name != "Radio B" {
+		t.Fatalf("expected reloaded stations, got %+v", snap.Stations)
+	}
+}
+
 func TestSearchTrackInBrowser(t *testing.T) {
 	p := newTestPlayer(t)
 	oldOpen := openURLFn

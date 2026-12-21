@@ -3,6 +3,8 @@ package ui
 import (
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -308,6 +310,55 @@ func TestBrowseSearchAllowsPAndShowsSelectedURL(t *testing.T) {
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
 	if got := p.Snapshot().SearchQuery; got != "p" {
 		t.Fatalf("typing p in browse should append to query, got %q", got)
+	}
+	p.ExitSearchMode()
+}
+
+func TestBrowseKeyEOpensM3UEditorAndReloads(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "vim")
+
+	playlist := filepath.Join(t.TempDir(), "radio.m3u")
+	if err := os.WriteFile(playlist, []byte(
+		"#EXTM3U\n#EXTINF:-1,Radio A\nhttp://a.example.com/live\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := &player.RadioPlayer{
+		State:            models.PlayerState{Volume: 50, PlayingStationIndex: -1},
+		Favorites:        map[string]bool{},
+		SessionStartTime: time.Now(),
+		Options:          player.Options{Color: false},
+	}
+	if !p.LoadM3U(playlist) {
+		t.Fatal("failed to load M3U")
+	}
+	p.EnterSearchMode()
+	p.SearchMode = true
+	p.SearchQuery = "test"
+
+	m := NewModel(p)
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+	if m.pendingCmd == nil {
+		t.Fatal("E in Browse should schedule opening the M3U editor")
+	}
+	if got := p.Snapshot().SearchQuery; got != "test" {
+		t.Fatalf("E must not edit the search query, got %q", got)
+	}
+
+	if err := os.WriteFile(playlist, []byte(
+		"#EXTM3U\n#EXTINF:-1,Radio A\nhttp://a.example.com/live\n#EXTINF:-1,Radio B\nhttp://b.example.com/live\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = m.Update(editorDoneMsg{})
+	snap := p.Snapshot()
+	if len(snap.Stations) != 2 || snap.Stations[1].Name != "Radio B" {
+		t.Fatalf("expected M3U reload after editor closes, got %+v", snap.Stations)
+	}
+	if !snap.SearchMode {
+		t.Fatal("Browse should remain open after editing the M3U")
 	}
 	p.ExitSearchMode()
 }

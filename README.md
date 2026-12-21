@@ -477,6 +477,7 @@ http://icestreaming.rai.it/1.mp3
 | `Tab` | Carica altri 20 risultati |
 | `Invio` | Aggiunge la stazione al M3U |
 | `Ctrl+P` | Anteprima / ferma (toggle sulla stessa stazione) |
+| `E` | Apre il file M3U attivo nell'editor predefinito; alla chiusura ricarica la playlist |
 | *(digita)* | Nome o URL della stazione — spazio incluso; anche `p` e `P` sono testo |
 | `⌫` | Cancella l'ultimo carattere |
 | `Ctrl+U` | Pulisce il campo di ricerca |
@@ -495,6 +496,7 @@ Integra l'API pubblica di [RadioBrowser.info](https://www.radio-browser.info), u
 5. Le stazioni **già presenti** nel M3U sono segnalate con `✓`
 6. `Invio` aggiunge (controllo automatico duplicati per URL e nome)
 7. `Ctrl+P` ascolta anteprima — premi di nuovo `Ctrl+P` sulla stessa stazione per fermarla
+8. `E` apre il file M3U attivo nell'editor predefinito (`$VISUAL`/`$EDITOR`, altrimenti l'editor di sistema) e al ritorno ricarica la playlist dal file
 
 **Feedback visivo:** bordo 🟡 giallo durante la ricerca (spinner), 🟢 verde con risultati, 🔴 rosso se nessun risultato.
 
