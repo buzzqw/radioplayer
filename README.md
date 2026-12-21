@@ -204,7 +204,7 @@ Ricerca globale su 40.000+ stazioni direttamente dal terminale:
 │    VCR Classica+ Hi-Fi | Venice Classic Radio Italia                                 Italy        192  AAC+       …  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭── 🎮 Comandi ricerca ────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ ↑/↓ Naviga  F1/F2/F3 Voti/Click/Trend  Tab Altri 20  ↵ Aggiungi  p Ferma anteprima  Esc Torna                        │
+│ ↑/↓ Naviga  F1/F2/F3 Voti/Click/Trend  Tab Altri 20  ↵ Aggiungi  Ctrl+P Ferma anteprima  Esc Torna                 │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
@@ -476,8 +476,8 @@ http://icestreaming.rai.it/1.mp3
 | `F1` `F2` `F3` | Ordina per voti / click / trend |
 | `Tab` | Carica altri 20 risultati |
 | `Invio` | Aggiunge la stazione al M3U |
-| `p` | Anteprima / ferma (toggle sulla stessa stazione) |
-| *(digita)* | Spazio incluso — scrivi query multi-parola |
+| `Ctrl+P` | Anteprima / ferma (toggle sulla stessa stazione) |
+| *(digita)* | Nome o URL della stazione — spazio incluso; anche `p` e `P` sono testo |
 | `⌫` | Cancella l'ultimo carattere |
 | `Ctrl+U` | Pulisce il campo di ricerca |
 | `Esc` | Torna alla lista |
@@ -489,12 +489,12 @@ http://icestreaming.rai.it/1.mp3
 Integra l'API pubblica di [RadioBrowser.info](https://www.radio-browser.info), un database aperto con oltre **40.000 stazioni**.
 
 1. Premi `b` per aprire la modalità sfoglia
-2. Digita il nome (anche parziale) — ricerca automatica dopo 0,3 s
+2. Digita il nome (anche parziale) o l'URL completo della stazione — ricerca automatica dopo 0,3 s
 3. Risultati ordinati per **popolarità** (★ voti)
-4. Per ogni stazione: nome, paese, bitrate, codec e voti
+4. Per ogni stazione: nome, paese, bitrate, codec e voti; sotto la lista è sempre visibile l'URL della stazione selezionata
 5. Le stazioni **già presenti** nel M3U sono segnalate con `✓`
 6. `Invio` aggiunge (controllo automatico duplicati per URL e nome)
-7. `p` ascolta anteprima — premi di nuovo `p` sulla stessa stazione per fermarla
+7. `Ctrl+P` ascolta anteprima — premi di nuovo `Ctrl+P` sulla stessa stazione per fermarla
 
 **Feedback visivo:** bordo 🟡 giallo durante la ricerca (spinner), 🟢 verde con risultati, 🔴 rosso se nessun risultato.
 

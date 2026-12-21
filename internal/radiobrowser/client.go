@@ -280,6 +280,20 @@ func (a *API) searchWithOrder(query, order string, limit, offset int) []models.R
 	}
 	a.mu.Unlock()
 
+	// SearchTop accepts both station names and stream URLs. RadioBrowser has
+	// no substring filter on URLs, but /stations/byurl can match a full URL
+	// exactly (including a scheme-less one, which we try with http/https).
+	if trimmed != "" && offset == 0 {
+		if urlResults := a.searchByURL(trimmed); len(urlResults) > 0 {
+			if len(urlResults) > limit {
+				urlResults = urlResults[:limit]
+			}
+			logging.Default().Info("RadioBrowser: %d stazioni per URL '%s'", len(urlResults), trimmed)
+			a.putCache(key, urlResults)
+			return urlResults
+		}
+	}
+
 	params := url.Values{}
 	switch {
 	case strings.HasPrefix(trimmed, "#") && len(trimmed) > 1:
@@ -308,6 +322,95 @@ func (a *API) searchWithOrder(query, order string, limit, offset int) []models.R
 	logging.Default().Info("RadioBrowser: %d stazioni per '%s'", len(results), query)
 	a.putCache(key, results)
 	return results
+}
+
+// urlQueryVariants returns candidate exact URLs for /stations/byurl when the
+// query looks like a stream URL. A pasted URL is tried as-is, with/without its
+// trailing slash, and with the alternate scheme; a scheme-less URL such as
+// "stream.example.com/live" is tried as both http and https.
+func urlQueryVariants(query string) []string {
+	q := strings.TrimSpace(query)
+	if q == "" || strings.ContainsAny(q, " \t\r\n") {
+		return nil
+	}
+	if strings.HasPrefix(q, "#") || strings.HasPrefix(q, "@") {
+		return nil
+	}
+	lower := strings.ToLower(q)
+	var raw []string
+	switch {
+	case strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://"):
+		if !m3u.IsValidURL(q) {
+			return nil
+		}
+		altScheme := "https://" + q[len("http://"):]
+		if strings.HasPrefix(lower, "https://") {
+			altScheme = "http://" + q[len("https://"):]
+		}
+		raw = append(raw, q, toggleTrailingSlash(q), altScheme, toggleTrailingSlash(altScheme))
+	case strings.HasPrefix(lower, "www."):
+		raw = append(raw,
+			"http://"+q,
+			toggleTrailingSlash("http://"+q),
+			"https://"+q,
+			toggleTrailingSlash("https://"+q),
+		)
+	case strings.Contains(q, ".") && strings.Contains(q, "/"):
+		raw = append(raw,
+			"http://"+q,
+			toggleTrailingSlash("http://"+q),
+			"https://"+q,
+			toggleTrailingSlash("https://"+q),
+		)
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if !m3u.IsValidURL(v) || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func toggleTrailingSlash(u string) string {
+	if strings.HasSuffix(u, "/") {
+		return strings.TrimRight(u, "/")
+	}
+	return u + "/"
+}
+
+func (a *API) searchByURL(query string) []models.RadioStation {
+	variants := urlQueryVariants(query)
+	if len(variants) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []models.RadioStation
+	for _, variant := range variants {
+		params := url.Values{}
+		params.Set("url", variant)
+		items, ok := a.getJSON("/stations/byurl", params)
+		if !ok {
+			return out
+		}
+		for _, st := range convertRBStations(items) {
+			key := strings.TrimRight(st.URL, "/")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, st)
+		}
+		// Stop at the first variant that produced matches to avoid needless
+		// requests (the exact URL is normally the first candidate).
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return out
 }
 
 func convertRBStations(items []rbStation) []models.RadioStation {

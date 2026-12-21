@@ -272,6 +272,46 @@ func TestHelpWideUsesTwoColumnsWithAllSections(t *testing.T) {
 	}
 }
 
+func TestBrowseSearchAllowsPAndShowsSelectedURL(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	p := &player.RadioPlayer{
+		State:             models.PlayerState{Volume: 50, PlayingStationIndex: -1},
+		Stations:          []models.RadioStation{{Name: "Local", URL: "http://local.example.com/live"}},
+		Favorites:         map[string]bool{},
+		SessionStartTime:  time.Now(),
+		Options:           player.Options{Color: false},
+		SearchMode:        true,
+		SearchQuery:       "radio",
+		SearchOrder:       "votes",
+		SearchSelectedIdx: 0,
+		SearchResults: []models.RadioStation{
+			{Name: "P Radio One", URL: "http://first.example.com/stream"},
+			{Name: "Second Radio", URL: "http://second.example.com/stream"},
+		},
+	}
+	m := NewModel(p)
+	m.width, m.height = 100, 30
+
+	out := m.View()
+	if !strings.Contains(out, "http://first.example.com/stream") {
+		t.Fatalf("expected selected station URL in browse view:\n%s", out)
+	}
+	m.handleKey(tea.KeyMsg{Type: tea.KeyDown})
+	out = m.View()
+	if !strings.Contains(out, "http://second.example.com/stream") || strings.Contains(out, "http://first.example.com/stream") {
+		t.Fatalf("expected URL to follow selection:\n%s", out)
+	}
+
+	// Typing 'p' must edit the query, not start playback preview.
+	p.SearchQuery = ""
+	p.SearchResults = nil
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	if got := p.Snapshot().SearchQuery; got != "p" {
+		t.Fatalf("typing p in browse should append to query, got %q", got)
+	}
+	p.ExitSearchMode()
+}
+
 func TestRecentTracksKeyboardAndMouseSelection(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p := &player.RadioPlayer{

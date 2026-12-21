@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.17 — 2026-12-21
+
+### Novità
+
+- **Ricerca RadioBrowser** (`b`): l'anteprima si avvia con `Ctrl+P`, così è
+  possibile digitare liberamente `p`/`P` nel campo di ricerca (es. "Play Radio").
+  Sotto i risultati viene mostrato l'URL della stazione selezionata e la ricerca
+  accetta anche l'URL completo dello stream oltre al nome.
+
 ## 4.0.16 — 2026-12-21
 
 ### Novità

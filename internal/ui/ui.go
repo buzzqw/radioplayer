@@ -331,7 +331,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) {
 	if snap.SearchMode && len(snap.SearchResults) > 0 && !snap.SearchLoading {
 		// Header(3) + SearchInput(3) + ResultsTopBorder(1) + TableHeader(1) = Y 8
 		resultsHeight := maxInt(5, m.height-9)
-		nVisible := maxInt(3, resultsHeight-4)
+		nVisible := maxInt(1, resultsHeight-4)
 		start := maxInt(0, snap.SearchSelectedIdx-nVisible/2)
 		if start+nVisible > len(snap.SearchResults) {
 			start = maxInt(0, len(snap.SearchResults)-nVisible)
@@ -497,7 +497,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) bool {
 			m.player.LoadMoreSearch()
 		case "enter":
 			m.player.AddSelectedSearchStation()
-		case "p", "P":
+		case "ctrl+p":
 			m.player.PlaySelectedSearchPreview()
 		case "backspace":
 			m.player.BackspaceSearchQuery()
@@ -1933,7 +1933,7 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 		inputBorder = colViolet
 		resTitle = "Risultati"
 		resBorder = colViolet
-		resBody = " " + stDimItalic.Render("Digita il nome (oppure #tag es. #rock, o @paese es. @Italy)...")
+		resBody = " " + stDimItalic.Render("Digita il nome o l'URL (oppure #tag es. #rock, o @paese es. @Italy)...")
 	}
 
 	resultsHeight := maxInt(5, m.height-9)
@@ -1944,7 +1944,7 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 		for _, s := range snap.Stations {
 			existingURLs[strings.TrimRight(s.URL, "/")] = true
 		}
-		nVisible := maxInt(3, resultsHeight-4)
+		nVisible := maxInt(1, resultsHeight-4)
 		start := maxInt(0, snap.SearchSelectedIdx-nVisible/2)
 		if start+nVisible > len(snap.SearchResults) {
 			start = maxInt(0, len(snap.SearchResults)-nVisible)
@@ -2014,6 +2014,10 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 				rows = append(rows, line)
 			}
 		}
+		if snap.SearchSelectedIdx >= 0 && snap.SearchSelectedIdx < len(snap.SearchResults) {
+			selURL := snap.SearchResults[snap.SearchSelectedIdx].URL
+			rows = append(rows, " "+stDim.Render("URL:")+" "+stCyan.Render(truncateDisplay(selURL, maxInt(1, innerW-6))))
+		}
 		resTitle += "  " + stDim.Render("Ordina: "+searchOrderLabel(snap.SearchOrder))
 		if len(snap.SearchResults) > nVisible {
 			resTitle += "  " + stDim.Render(fmt.Sprintf("[%d–%d]", start+1, end))
@@ -2025,9 +2029,9 @@ func (m Model) renderSearch(snap player.Snapshot) string {
 	}
 
 	previewing := snap.PreviewStation != nil && snap.State.IsPlaying
-	previewHint := stCyanBold.Render("p") + " Ascolta anteprima"
+	previewHint := stCyanBold.Render("Ctrl+P") + " Ascolta anteprima"
 	if previewing {
-		previewHint = stCyanBold.Render("p") + " Ferma anteprima"
+		previewHint = stCyanBold.Render("Ctrl+P") + " Ferma anteprima"
 	}
 	tabHint := ""
 	if snap.SearchHasMore || snap.SearchLoadingMore {
@@ -2214,7 +2218,7 @@ var helpSections = []helpSection{
 		{"o / O", "Cambia M3U / output audio"},
 		{"b", "Ricerca RadioBrowser.info"},
 		{"b: F1/F2/F3", "Ordina voti/click/trend"},
-		{"b: ↵ / p / Tab", "Aggiungi / anteprima / +20"},
+		{"b: ↵ Ctrl+P Tab", "Aggiungi / anteprima / +20"},
 		{"b: ↑/↓ PgUp/PgDn", "Naviga i risultati"},
 		{"Esc", "Chiudi overlay / filtri"},
 	}},

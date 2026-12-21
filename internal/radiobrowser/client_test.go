@@ -45,6 +45,64 @@ func TestSearchSuccessAndCache(t *testing.T) {
 	}
 }
 
+func TestSearchTopByURL(t *testing.T) {
+	byURLCalls := 0
+	nameCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stations/byurl":
+			byURLCalls++
+			u := r.URL.Query().Get("url")
+			items := []map[string]any{}
+			if u == "https://stream.example.com/live" || u == "http://stream.example.com/live" {
+				items = append(items, map[string]any{
+					"name":         "URL Radio",
+					"url_resolved": "https://stream.example.com/live",
+					"country":      "Italy",
+					"votes":        7,
+				})
+			}
+			_ = json.NewEncoder(w).Encode(items)
+		case "/stations/search":
+			nameCalls++
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "Name Radio", "url_resolved": "http://name.example.com/live"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	origBases := baseURLs
+	baseURLs = []string{srv.URL}
+	t.Cleanup(func() { baseURLs = origBases })
+
+	api := NewAPI(true)
+	exact := api.SearchTop("https://stream.example.com/live", "votes", 20, 0)
+	if len(exact) != 1 || exact[0].Name != "URL Radio" {
+		t.Fatalf("expected exact URL match, got %+v (err=%s)", exact, api.LastError())
+	}
+	if byURLCalls != 1 || nameCalls != 0 {
+		t.Fatalf("expected only byurl call, got byurl=%d name=%d", byURLCalls, nameCalls)
+	}
+
+	// A scheme-less URL is retried with http and https variants.
+	schemeless := api.SearchTop("stream.example.com/live", "votes", 20, 0)
+	if len(schemeless) != 1 || schemeless[0].Name != "URL Radio" {
+		t.Fatalf("expected scheme-less URL match, got %+v (err=%s)", schemeless, api.LastError())
+	}
+
+	// Non-URL queries keep searching by name.
+	byName := api.SearchTop("name", "votes", 20, 0)
+	if len(byName) != 1 || byName[0].Name != "Name Radio" {
+		t.Fatalf("expected name search fallback, got %+v (err=%s)", byName, api.LastError())
+	}
+	if nameCalls != 1 {
+		t.Fatalf("expected one name search call, got %d", nameCalls)
+	}
+}
+
 func TestParseAndSmartSearch(t *testing.T) {
 	pq := ParseSmartQuery("italia anni 60 rock")
 	if pq.Country != "Italy" {
